@@ -26,11 +26,27 @@ export function readVault(key='current'){
   tx.onabort=()=>reject(tx.error||Error('Could not read local data.'))
  })
 }
+// A tab can outlive a restore, disconnect or edit in another tab.
+// Check the lightweight head immediately before a remote write as well as at local commit.
+export async function vaultCurrent(){
+ const head=await readVault('head')
+ const latest=head??await readVault()
+ if((latest?.version??0)!==version)throw Error('A different tab saved first. Close this copy and reopen the app before syncing.')
+ return true
+}
 export function writeVault(state,checkpoint=false,draftOnly=false,syncUpdate=undefined){
  return new Promise((resolve,reject)=>{
   const tx=db.transaction('vault','readwrite'),tree=tx.objectStore('vault')
-  let conflict=false,h=tree.get('head')
+  let conflict=false,writeFailed=false,h=tree.get('head')
   function update(current){
+   try{stage(current)}catch{
+    // A synchronous storage error can leave earlier puts queued. Abort the
+    // entire transaction; never commit only the golf state or only its link.
+    writeFailed=true
+    try{tx.abort()}catch{} // It may already have been aborted.
+   }
+  }
+  function stage(current){
    if((h.result?.version??current?.version??0)!==version){conflict=true;tx.abort();return}
    if(checkpoint&&current)tree.put(merged(current,h.result),'previous')
    if(!draftOnly)tree.put({version:version+1,state},'current')
@@ -54,6 +70,6 @@ export function writeVault(state,checkpoint=false,draftOnly=false,syncUpdate=und
    }else update(null)
   }
   tx.oncomplete=()=>{version++;resolve()}
-  tx.onabort=()=>reject(conflict?Error('A different tab saved first. Reopen before continuing.'):tx.error||Error('Storage is full or unavailable.'))
+  tx.onabort=()=>reject(conflict?Error('A different tab saved first. Reopen before continuing.'):(!writeFailed&&tx.error)||Error('Storage is full or unavailable.'))
  })
 }

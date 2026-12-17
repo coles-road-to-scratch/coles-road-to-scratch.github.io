@@ -1,4 +1,5 @@
 // One private workbook, one append-only revision log. No Google credentials here.
+import {ensureWeek} from './engine.js'
 import {validateState,digest,identity,stores} from './data.js'
 import {backupKey,encodeBytes,readBytes} from './transfer.js'
 const tabName='RTS_Sync_v1',stamp='RTS1',columns=42,limit=20000
@@ -17,7 +18,7 @@ export async function workbookKind(id){
  verifySync(/^[\w-]{20,100}$/.test(id),'Use the full Google Sheets link.')
  const h=await digest(id)
  verifySync(h!=='acbda67290d78065bad82d26ce7a7cd467d1464c4d7c8bf6361a4f2e785494bc','The original golf workbook is protected. Choose a different file.')
- return h==='d614300a0e8c467b0d0fd8940425dd0a4e8dd3f379d4cdc0a14bafb4e371439f'?'Your designated Road to Scratch workbook':'Separate trial workbook'
+ return h==='122dff14b432b00b7b4ad76b965066909c5155de5aba0f5178836979b0cb988f'?'Your designated Road to Scratch workbook':'Separate trial workbook'
 }
 export const cloudHash=state=>digest(JSON.stringify(portable(state)))
 export const newSalt=()=>encodeBytes(crypto.getRandomValues(new Uint8Array(16)))
@@ -54,7 +55,7 @@ export async function decodeSnapshot(row,key,book,salt,seq,prev){
 export function checkOwner(file,permissions){
  const p=permissions?.permissions
  verifySync(file?.mimeType==='application/vnd.google-apps.spreadsheet'&&file.ownedByMe===true&&file.capabilities?.canEdit===true&&!file.trashed,'Select a Google Sheet that you own and can edit.')
- verifySync(!permissions.nextPageToken&&p?.length===1&&p[0].type==='user'&&p[0].role==='owner'&&!p[0].deleted&&!p[0].view,'Sync paused. Use a private, unpublished Sheet with only your owner account. Check Share and Publish to web.')
+ verifySync(file.shared!==true&&!permissions.nextPageToken&&p?.length===1&&p[0].type==='user'&&p[0].role==='owner'&&!p[0].deleted&&!p[0].view,'Sync paused. Use a private, unpublished Sheet with only your owner account. Check Share and Publish to web.')
 }
 export function readIndex(values,known){
  verifySync(Array.isArray(values)&&values.length>=2&&values.length<=limit+1,mismatch)
@@ -106,7 +107,7 @@ export function sheetClient(id,token,request=globalThis.fetch){
  const values=async range=>(await send(api+'/values/'+encodeURIComponent(tabName+'!'+range)+'?valueRenderOption=FORMULA')).values
  async function access(){
   await workbookKind(id)
-  const f=await send(drive+'?fields=id,name,mimeType,ownedByMe,trashed,capabilities(canEdit)')
+  const f=await send(drive+'?fields=id,name,mimeType,ownedByMe,shared,trashed,capabilities(canEdit)')
   verifySync(f.id===id,'Unexpected Google file. Access stopped.')
   const perms=await send(drive+'/permissions?includePermissionsForView=published&fields=nextPageToken,permissions(type,role,deleted,view)')
   checkOwner(f,perms)
@@ -118,6 +119,7 @@ export function sheetClient(id,token,request=globalThis.fetch){
   verifySync(Array.isArray(meta.sheets)&&meta.sheets.length,'Cannot verify workbook tabs.')
   const tab=meta.sheets.find(s=>s.properties.title===tabName)
   if(!tab){
+   verifySync(!meta.sheets.some(s=>s.properties.title.trim().toLowerCase()===tabName.toLowerCase()),mismatch)
    verifySync(!known,mismatch)
    return {name,seq:0,tag:stamp,salt:null}
   }
@@ -135,7 +137,7 @@ export function sheetClient(id,token,request=globalThis.fetch){
   const row=await encodeSnapshot(state,key,id,before.salt,seq,before.tag)
   const latest=await head(before.seq?before:null)
   verifySync(latest.seq===before.seq&&latest.tag===before.tag&&latest.sheetId===before.sheetId,'Another revision arrived. Sync again to compare before saving.')
-  verifySync(current(),'Local changes are waiting. Sync again when ready.')
+  verifySync(await current(),'Local changes are waiting. Sync again when ready.')
   const batch=revisionBatch(sheetId,seq,before.salt,row)
   await send(api+':batchUpdate',batch)
   const marker={seq,salt:before.salt,tag:row[1]}
@@ -192,13 +194,38 @@ export function mergeHistory(original,local,remote){
  try{validateState(result)}catch{conflicts.add('linked records')}
  return conflicts.size?{conflicts:[...conflicts]}:{state:result}
 }
+// Independent Monday opens create random IDs for equivalent slots. Only adopt
+// the server's IDs for matching automatic slots when nothing local refers to them.
+// Never rename a slot already present in the common ancestor.
+function alignGeneratedWeek(base,local,remote){
+ if(local.weeks.length<=base.weeks.length||!sameValue(local.weeks,remote.weeks))return local
+ const expected=structuredClone(base)
+ for(const week of local.weeks)ensureWeek(expected,week)
+ if(!sameValue(local.weeks,expected.weeks)||local.slots.length!==expected.slots.length||remote.slots.length!==expected.slots.length)return local
+ const content=({id,createdAt,...rest})=>rest
+ const newIds=new Set()
+ for(let i=base.slots.length;i<expected.slots.length;i++){
+  const h=local.slots[i],t=remote.slots[i],e=content(expected.slots[i])
+  if(!sameValue(content(h),e)||!sameValue(content(t),e))return local
+  if(h.id!==t.id)newIds.add(h.id)
+ }
+ let referred=false
+ JSON.stringify(local,(k,v)=>{
+  if(k!=='id'&&typeof v==='string'&&newIds.has(v))referred=true
+  return v
+ })
+ if(referred)return local
+ return {...local,slots:[...local.slots.slice(0,base.slots.length),...remote.slots.slice(base.slots.length)]}
+}
 export function nextSync(base,local,remote,review=false){
  if(!remote)return {action:'create'}
  if(sameValue(portable(local),remote))return {action:'same',state:remote}
  if(!base||review)return {action:'review',conflicts:[review?'local restore':'new device']}
- if(sameValue(portable(local),base))return {action:'receive',state:remote}
+ local=alignGeneratedWeek(base,local,remote)
+ if(sameValue(portable(local),remote)||sameValue(portable(local),base))return {action:'receive',state:remote}
  if(sameValue(remote,base))return {action:'send',state:portable(local)}
  const m=mergeHistory(base,local,remote)
+ if(!m.conflicts&&sameValue(m.state,remote))return {action:'receive',state:remote}
  return m.conflicts?{action:'review',...m}:{action:'combine',state:m.state}
 }
 

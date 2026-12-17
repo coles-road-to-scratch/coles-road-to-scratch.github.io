@@ -3,7 +3,7 @@ import {tiers,life,visits,drillFor,drillList,coachFor,referenceOK,revision,visit
 import {skills,places,catalog,findDrill} from './drills.js'
 import {focusLimit,uid,record,iso,day,at,shift,monday,inWeek,validDate,weekdays,metrics,percentages,num,sum,mean,median,sd,fmt,metricValue,ordered,byDate,empty,phase,values,lastValue,liveLesson,allocate,results,testKey,assess,ratio,rank,decision,focusSkill,eligible,generate,linked,status,ensureWeek,rebuild,planBlocks,adherence,shotStats,corridor,report} from './engine.js'
 import {shotFields,roundFields,templates,stores,validatePractice,validateRow,validateState,csvText,decode,normalize,identity,signature,preview,digest,counts,pack,unpack} from './data.js'
-import {openVault,writeVault,readVault} from './vault.js'
+import {openVault,writeVault,readVault,vaultCurrent} from './vault.js'
 import {icon,brand,art,esc,dateLabel,tag,button,ib,card,sub,hint,spacer,row,numbers,field,numeric,note,select,tick,details,table,graph} from './view.js'
 import {sources} from './sources.js'
 // Production code never fetches a user profile. The local bundler may supply a private first-run seed.
@@ -79,7 +79,7 @@ function go(t,sec=''){
 }
 
 function header(){
- $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.5</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
+ $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.5.1</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
 }
 function footer(){
  paintCloud()
@@ -550,7 +550,7 @@ function manual(id){
   const owner=d?.custom?assignedTo(s,{...(x||{}),date:f.date,place:f.place,blocks:x?.blocks||[{drill:d.id,min:+f.minutes}],planned:+f.minutes},d):null
   assert(!d||d.places.includes(f.place),'Incompatible facility. Choose '+d?.places.join(' or '))
   assert(!f.tries&&!f.hits||d?.score&&f.hits&&+f.tries>0&&+f.tries>=+f.hits,'Select a scored drill and enter valid totals.')
-  let r=record({date:f.date,slot:x?.id||null,commitment:x?.planned,title:d?.name||x?.title||'Practice',place:f.place,complete:f.complete==='Completed',minutes:+f.minutes,notes:f.notes,results:d?[{name:d.name,drill:d.id,drillRev:d.rev,priorityRev:owner?.rev,priorityId:owner?.id,lessonId:owner?.lessonId,skill:d.skill,setup:f.setup,level:+f.level||d.level,hits:+f.hits,tries:+f.tries}]:[]})
+  let r=record({date:f.date,slot:x?.id||null,...(x?{commitment:x.planned}:{}),title:d?.name||x?.title||'Practice',place:f.place,complete:f.complete==='Completed',minutes:+f.minutes,notes:f.notes,results:d?[{name:d.name,drill:d.id,drillRev:d.rev,priorityRev:owner?.rev,priorityId:owner?.id,lessonId:owner?.lessonId,skill:d.skill,setup:f.setup,level:+f.level||d.level,hits:+f.hits,tries:+f.tries}]:[]})
   await save(n=>n.sessions.push(r),'Practice saved')
  })
 }
@@ -1274,20 +1274,31 @@ async function boot(){
   validateState(s)
   if(s.draft)s.draft.started=null
   swingFilter=s.profile.swings[0]
-  if(!s.weeks.includes(monday(date))){ensureWeek(s,date);await writeVault(s);if(syncLink)syncDirty=true}
+  if(!s.weeks.includes(monday(date))){
+   ensureWeek(s,date)
+   // A different window may still be scoring this draft. Leave automatic
+   // week materialization in memory until the next explicit save in that case.
+   if(!s.draft){await writeVault(s);if(syncLink)syncDirty=true}
+  }
   render()
   if(!privateSetup&&'serviceWorker' in navigator&&location.protocol!=='file:'){
    navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{offline=true;footer()}).catch(()=>notify('Offline install unavailable. Keep this tab open.'))
   }
   setInterval(async()=>{
    updateTime()
+   if(login&&!tokenValue()&&!checking){login=null;syncMessage='Google authorization expired. Reconnect to continue.';paintCloud()}
    if(date!==day()&&!modal.open&&$('#timer')&&!busy){
     await draftChange(d=>d.started=null,false)
     if(!blocked)resumeSession()
    }
    if(date!==day()&&!modal.open&&!$('#timer')&&!busy){
     date=day();week=monday(date);viewDate=date
-    try{await save(n=>ensureWeek(n,date))}catch(e){fail(e)}
+    // A midnight repaint must not claim the active tab's write version.
+    if(s.weeks.includes(week))render()
+    else if(s.draft){
+     const next=structuredClone(s)
+     ensureWeek(next,date);s=next;render()
+    }else try{await save(n=>ensureWeek(n,date))}catch(e){fail(e)}
    }
   },500)
  }catch(err){
@@ -1350,7 +1361,7 @@ const canCloud=()=>!privateSetup&&canConnect()&&!!crypto.subtle&&!!window.Compre
 function statusLine(){
  if(!navigator.onLine)return 'Offline · changes stay on this device'
  if(checking)return 'Checking Google Sheets…'
- if(syncMessage.startsWith('Sync paused')||syncMessage.startsWith('Cannot unlock')||syncMessage.startsWith('Sheet history')||syncMessage.startsWith('Save could not')||syncMessage.startsWith('Google denied'))return 'Check sync · open Device sync'
+ if(syncMessage.startsWith('A different tab')||syncMessage.startsWith('Sync paused')||syncMessage.startsWith('Cannot unlock')||syncMessage.startsWith('Sheet history')||syncMessage.startsWith('Save could not')||syncMessage.startsWith('Google denied'))return 'Check sync · open Device sync'
  if(review)return 'Review needed · no automatic replacement'
  if(syncLink&&!tokenValue())return 'Reconnect to check Google Sheets'
  if(syncDirty)return 'Changes waiting on this device'
@@ -1365,7 +1376,7 @@ function cloudCard(){
   (!cfg||!tokenValue()?primary(syncLink?'Reconnect to Google':pairing?'Sign in with Google':'Connect Google Sheets',cfg?'cloudAuth':'cloudSetup'):'')+
   (cfg&&tokenValue()?act('Choose Sheet','cloudChoose'):'')+
   (cfg?act('Disconnect','cloudForget'):'')+act('Setup & safety','cloudInfo'))
- return card('Private sync',hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
+ return card('Private sync',sub('Road to Scratch 2.5.1')+hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
   (syncMessage&&syncMessage!==statusLine()?sub(syncMessage):'')+
   sub('Last successful sync · '+syncTime()+(syncLink?' · revision '+syncLink.seq:''))+
   (cfg?sub('Sheet ending '+cfg.id.slice(-6)+' · '+(syncLink?.deviceKey?'Remembered on this device':'Unlock each session')):'')+
@@ -1502,6 +1513,7 @@ async function syncNow(manual=false){
  checking=true;review=null;paintCloud()
  let openPreview=false
  try{
+  await vaultCurrent()
   const index=await client.head(syncLink)
   if(syncLink)assert(index.sheetId===syncLink.sheetId,'Sync tab identity changed. Check the file before continuing.')
   if(!index.seq)index.salt=newSalt()
@@ -1510,6 +1522,7 @@ async function syncNow(manual=false){
   const remote=index.seq?await client.read(index,key):null
   const base=syncLink?await readVault('ancestor'):null
   if(syncLink)assert(base,'Shared history checkpoint missing. Export your local copy before reconnecting.')
+  await vaultCurrent()
   if(!unchanged()){syncMessage='Saved locally. Waiting for an idle moment.';return}
   const step=nextSync(base,initial,remote,restoreReview)
   // Avoid persisting an unlock phrase or sending it to Google.
@@ -1520,7 +1533,7 @@ async function syncNow(manual=false){
    openPreview=manual
   }else{
    const push=step.action==='send'||step.action==='combine'
-   const confirmed=push?await client.publish(index,key,step.state,unchanged):index
+   const confirmed=push?await client.publish(index,key,step.state,async()=>await vaultCurrent()&&unchanged()):index
    if(!unchanged()){syncMessage='New local change waiting. Checking again soon.';return}
    if(step.action==='same'&&syncLink&&!syncDirty&&syncLink.seq===index.seq){
     checkedAt=Date.now();syncMessage='Up to date · revision '+index.seq;attempts=notBefore=0
@@ -1528,7 +1541,7 @@ async function syncNow(manual=false){
   }
  }catch(e){
   syncMessage=e.message||'Google check failed. Your local history is safe.'
-  if(e.status===401||/Cannot unlock/.test(syncMessage)){
+  if(e.status===401||/Cannot unlock|A different tab/.test(syncMessage)){
    login=null;syncSecret=null
    if(pairing)delete pairing.phrase
   }
@@ -1591,10 +1604,11 @@ function reviewSync(){
   const current=()=>s===initial&&review===item&&modal.open&&!!modal.querySelector('[name=approval]')&&!blocked&&!busy
   checking=true;paintCloud()
   try{
+   await vaultCurrent()
    const push=create||f.choice==='push'
    const next=push?portable(initial):remote
    if(!create)assert(['pull','push'].includes(f.choice)&&!wouldLose(push?remote:initial,next),'This would drop a protected baseline.')
-   const confirmed=push?await client.publish(index,key,next,current):await client.head(index)
+   const confirmed=push?await client.publish(index,key,next,async()=>await vaultCurrent()&&current()):await client.head(index)
    if(!push){
     assert(confirmed.seq===index.seq&&confirmed.tag===index.tag&&confirmed.sheetId===index.sheetId,'A newer revision arrived. Close this review and use Sync now.')
     assert(await cloudHash(await client.read(confirmed,key))===await cloudHash(remote),'Google history changed. Review again.')
@@ -1603,7 +1617,7 @@ function reviewSync(){
    await commitCloud(cfg,confirmed,next,next,key,remember,initial)
   }catch(e){
    syncMessage=e.message
-   if(e.status===401)login=null
+   if(e.status===401||/A different tab/.test(syncMessage))login=null
    throw e
   }finally{checking=false;paintCloud();scheduleSync(syncDirty?6000:90000)}
  },create?'Create and verify':'Confirm and verify')
@@ -1614,6 +1628,5 @@ document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){paintCloud();scheduleSync(1500)}
 })
 window.addEventListener('focus',()=>scheduleSync(1800))
-setInterval(()=>{if(login&&!tokenValue()){login=null;paintCloud()}},15000)
 boot()
 

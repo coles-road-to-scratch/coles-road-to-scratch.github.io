@@ -1,5 +1,5 @@
 const PREFIX='rts2-2.5-'+self.registration.scope+'|'
-const CACHE=PREFIX+'03'
+const CACHE=PREFIX+'04'
 const core=['./','./index.html','./app.js','./data.js','./drills.js','./instructor.js','./availability.js','./engine.js','./sources.js','./vault.js','./transfer.js','./cloud.js','./google.js','./view.js','./style.css','./app.webmanifest','./mark.svg','./icon-192.png','./icon-512.png']
 const keys=core.map(x=>new URL(x,self.registration.scope).href)
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(core.map(url=>new Request(url,{cache:'reload'}))))))
