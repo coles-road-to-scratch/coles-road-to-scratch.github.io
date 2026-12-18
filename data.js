@@ -3,10 +3,10 @@ import {checkCoach,drillFor,migrateCoach} from './instructor.js'
 import {metrics,percentages,validDate,record,day,shift,uid,num,empty} from './engine.js'
 import {skills,places,findDrill} from './drills.js'
 export const shotFields={carry:'Carry · yd',total:'Total · yd',side:'Side · yd (+ right)',target:'Target · yd',path:'Club path °',face:'Face angle °',ftp:'Face to path °',ball:'Ball speed · mph',clubSpeed:'Club speed · mph',launch:'Launch °',spin:'Spin · rpm',landing:'Landing °'}
-export const roundFields={score:'Gross score',putts:'Putts',three:'Three-putts',penalty:'Penalty strokes',gir:'Greens hit',girChances:'GIR chances',fairway:'Fairways hit',fairwayChances:'Fairway chances',playable:'Playable tees',drives:'Tee chances',saves:'Scramble saves',chances:'Save chances'}
+export const roundFields={score:'Gross score',putts:'Putts',three:'Three-putts',penalty:'Penalty strokes',gir:'Greens hit',girChances:'Holes assessed for greens',fairway:'Fairways hit',fairwayChances:'Holes with a fairway target',playable:'Tee shots in play',drives:'Tee shots tracked',saves:'Pars or better after missing the green',chances:'Missed greens tracked'}
 export const templates={
  snapshots:['date','source','window','roundCount',...Object.keys(metrics),'incomplete','notes'],
- rounds:['date','kind','course','holes','tees',...Object.keys(roundFields),'cost','comparable','settings','notes','firstNear','firstMid','firstFar','ob','water','unplayable','otherPenalty','segment'],
+ rounds:['date','kind','course','holes','tees',...Object.keys(roundFields),'cost','comparable','settings','notes','firstNear','firstMid','firstFar','ob','water','unplayable','otherPenalty','segment','relative','gimme','girPct','fairwayPct','playablePct','savesPct'],
  shots:['date','session','order','club','swing','lie','normalized','ballType',...Object.keys(shotFields),'exclude','notes'],
  legacy:['Date','Type','Drill','Score','Putts','Notes','Timestamp']
 }
@@ -36,6 +36,12 @@ export function validateRow(type,x,stored=false){
  }else if(type==='rounds'){
   check(['outdoor','virtual'].includes(x.kind),'Choose outdoor or virtual')
   check(Number.isInteger(x.holes)&&between(x.holes,1,18),'Enter 1–18 completed holes')
+  if(x.relative!=null)check(x.kind==='virtual'&&Number.isInteger(x.relative)&&between(x.relative,-100,500),'Use whole strokes relative to par.')
+  if(x.gimme!=null)check(str(x.gimme),'Check gimme setting')
+  for(const [a,b] of [['gir','girChances'],['fairway','fairwayChances'],['playable','drives'],['saves','chances']]){
+   const pct=x[a+'Pct']
+   if(pct!=null)check(x.kind==='virtual'&&between(pct,0,100)&&x[a]==null&&x[b]==null,'For '+roundFields[a]+', use a percentage from 0 to 100 or counts, not both.')
+  }
   check(num(x.score)||x.kind==='virtual','Outdoor rounds need a score')
   for(const k of Object.keys(roundFields))if(x[k]!=null)check(Number.isInteger(x[k])&&between(x[k],k==='score'?x.holes:0,['score','putts','penalty'].includes(k)?500:x.holes),'Check '+roundFields[k])
   for(let [a,b] of [['gir','girChances'],['fairway','fairwayChances'],['saves','chances'],['playable','drives'],['putts','score']])check(x[a]==null||x[b]==null||x[a]<=x[b],a+' exceeds '+b)
@@ -106,7 +112,7 @@ export function validateState(s){
   if(x.replaces)check(s[k].some(a=>a.id===x.replaces&&a.void),'Missing prior revision')
  }
  check(s.clubs.some(c=>c.active),'No active clubs')
- for(let x of s.clubs)check(str(x.name)&&x.name.trim()&&typeof x.active==='boolean'&&['Wood','Iron','Wedge','Putter'].includes(x.type),'Invalid club')
+ for(let x of s.clubs)check((x.loft==null||between(x.loft,0,90))&&str(x.name)&&x.name.trim()&&typeof x.active==='boolean'&&['Wood','Iron','Wedge','Putter'].includes(x.type),'Invalid club')
  for(let x of s.slots)check(validDate(x.date)&&places.includes(x.place)&&Array.isArray(x.blocks)&&x.blocks.length&&x.blocks.every(b=>drillFor(s,b.drill)&&Number.isInteger(b.min)&&b.min>0)&&x.planned===x.blocks.reduce((a,b)=>a+b.min,0),'Invalid session plan')
  for(let x of [...s.sessions,...(s.draft?[s.draft]:[])]){
   check(!x.slot||slots.has(x.slot),'Missing planned session')
@@ -120,6 +126,17 @@ export function validateState(s){
   if(x.kind==='readiness'){
    check(['energy','focus','soreness','recovery'].some(k=>num(x[k])),'Add a readiness reading')
    for(const k of ['energy','focus','soreness','recovery'])if(x[k]!=null)check(Number.isInteger(x[k])&&between(x[k],k==='recovery'?0:1,k==='recovery'?100:5),'Invalid readiness score')
+  }
+  if(summaryKinds.includes(x.kind)){
+   const technical=x.kind==='Technical practice'
+   check((technical&&!x.clubId)||clubs.has(x.clubId),'Choose a valid club.')
+   check(str(x.conditions)&&str(x.swing)&&x.swing.trim()&&str(x.notes),'Check summary labels.')
+   if(x.sessionId!=null)check(technical&&s.sessions.some(r=>r.id===x.sessionId&&r.date===x.date&&r.place==='TrackMan'&&r.title==='Technical practice · '+x.clubLabel&&!r.slot),'Missing linked technical session.')
+   check(technical||between(x.average,0.01,700),'Enter a measured average carry in yards.')
+   for(const [k,[label,min,max]] of Object.entries(summaryMetrics))if(x[k]!=null)
+    check(between(x[k],min,max)&&(k!=='samples'||Number.isInteger(x[k])), 'Check '+label)
+   check(x.samples!==1||x.spread==null,'Carry SD needs more than one shot.')
+   check(Object.keys(summaryMetrics).some(k=>num(x[k]))||x.notes.trim()||x.sessionId,'Add a reading or notes.')
   }
   if(x.kind==='carry report'){
    check(clubs.has(x.clubId)&&str(x.swing)&&x.swing.trim()&&str(x.conditions)&&x.conditions.trim()&&Number.isInteger(x.samples)&&between(x.samples,1,100000)&&between(x.average,0,700)&&(x.spread==null||x.samples>1&&between(x.spread,0,700)),'Check club, conditions, carry, sample size and optional SD. SD requires multiple shots.')
@@ -166,12 +183,12 @@ export function decode(txt){
  return {headers,rows:lines.map(r=>r.length===headers.length?Object.fromEntries(headers.map((h,i)=>[h,r[i]])):null)}
 }
 export function normalize(type,obj,s){
- let x={},numbers=type==='shots'?[...Object.keys(shotFields),'order']:type==='snapshots'?[...Object.keys(metrics),'roundCount']:type==='rounds'?[...Object.keys(roundFields),'holes','firstNear','firstMid','firstFar','ob','water','unplayable','otherPenalty']:[]
+ let x={},numbers=type==='shots'?[...Object.keys(shotFields),'order']:type==='snapshots'?[...Object.keys(metrics),'roundCount']:type==='rounds'?[...Object.keys(roundFields),'holes','firstNear','firstMid','firstFar','ob','water','unplayable','otherPenalty','relative','girPct','fairwayPct','playablePct','savesPct']:[]
  for(let k of templates[type]){
   let v=obj[k];if(v==null||str(v)&&!v.trim())continue
   check(['string','number','boolean'].includes(typeof v),'Invalid '+k)
   if(numbers.includes(k)){
-   let t=String(v).trim();if(percentages.includes(k)&&type==='snapshots')t=t.replace(/%$/,'')
+   let t=String(v).trim();if(k.endsWith('Pct')||percentages.includes(k)&&type==='snapshots')t=t.replace(/%$/,'')
    check(/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(t),'Invalid '+k+' · use a decimal point')
    x[k]=k==='index'&&t.startsWith('+')?-Number(t):Number(t)
   }else if(['normalized','comparable','incomplete'].includes(k)){
@@ -218,8 +235,53 @@ export async function pack(s){
 }
 export async function unpack(txt){
  const b=JSON.parse(txt)
- check(b.format==='road-to-scratch'&&[1,2,3].includes(b.version)&&b.data?.schema===b.version,'Use a Road to Scratch backup from version 2.0 through 2.5')
+ check(b.format==='road-to-scratch'&&[1,2,3].includes(b.version)&&b.data?.schema===b.version,'Use a Road to Scratch backup from version 2.0 through 2.6')
  check(b.hash===await digest(JSON.stringify(b.data)),'Checksum mismatch. Keep your current data and try another copy.')
  for(const k of b.version===1?stores.slice(0,-3):b.version===2?stores.slice(0,-1):stores)check(b.counts[k]===b.data[k].length,'Record count mismatch')
  return validateState(migrateAvailability(migrateCoach(b.data)))
+}
+
+// A rolling map is a dated observation. Never reconstruct or pool shots from it.
+export const summaryKinds=['Bag mapping','Wedge test','Technical practice']
+export const summaryMetrics={
+ average:['Average carry · yd',0,700],total:['Total · yd',0,700],samples:['Shots',1,100000],
+ spread:['Carry SD · yd',0,700],lateral:['Dispersion width · yd',0,1400],
+ ...Object.fromEntries(Object.entries(shotFields).filter(([k])=>!['carry','total'].includes(k)).map(([k,label])=>{
+  const angle=['path','face','ftp','launch','landing'].includes(k)
+  return [k,[label,angle?-180:k==='side'?-700:0,angle?180:k==='spin'?30000:700]]
+ }))
+}
+export function latestMap(state,wedge=false,until=day()){
+ const active=new Map(state.clubs.filter(c=>c.active&&(wedge?c.type==='Wedge':c.type!=='Putter')).map(c=>[c.id,c]))
+ const rows=new Map()
+ for(const x of state.events){
+  if(!['Bag mapping','Wedge test','carry report'].includes(x.kind)||x.void||x.date>until||!active.has(x.clubId)||!(x.average>0))continue
+  const swing=(wedge?state.profile.swings:['Full']).find(label=>label.toLowerCase()===x.swing.trim().toLowerCase())
+  if(!swing)continue
+  const key=JSON.stringify([x.clubId,swing]),prev=rows.get(key)
+  if(prev&&(prev.date>x.date||prev.date===x.date&&prev.createdAt>x.createdAt))continue
+  const c=active.get(x.clubId)
+  rows.set(key,{...x,swing,label:c.name+(wedge?' · '+swing:''),type:c.type})
+ }
+ return Array.from(rows.values()).sort((a,b)=>b.average-a.average)
+}
+export function mapGaps(rows){
+ return rows.slice(1).map((b,i)=>{
+  const a=rows[i],yards=a.average-b.average
+  const bands=num(a.spread)&&num(b.spread)&&yards<=a.spread+b.spread
+  return {a,b,yards,flag:bands?'SD bands overlap':yards<=5?'Close carries':yards>=16?'Test the gap':'—'}
+ })
+}
+export function summaryIdentity(x){
+ return JSON.stringify([x.kind,x.date,x.clubId,x.swing.trim().toLowerCase(),x.conditions.trim().toLowerCase()])
+}
+export const virtualRates=[['gir','girChances','Greens in regulation'],['fairway','fairwayChances','Fairways hit'],['playable','drives','Tee shots in play'],['saves','chances','Scrambling']]
+export function virtualLine(x){
+ const score=num(x.relative)?(x.relative>0?'+':'')+x.relative+' to par':x.score??'unscored'
+ const rates=virtualRates.map(([a,b,title])=>{
+  if(num(x[a+'Pct']))return title+' '+x[a+'Pct']+'%'
+  if(!num(x[a]))return ''
+  return title+' '+x[a]+(x[b]>0?' / '+x[b]+' ('+Math.round(100*x[a]/x[b])+'%)':' recorded')
+ })
+ return [score,x.settings,x.gimme&&'Gimmes '+x.gimme,...rates].filter(v=>v!==''&&v!=null).join(' · ')
 }

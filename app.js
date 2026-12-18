@@ -2,7 +2,7 @@ import {outdoorOption,approveOutdoor,reasons,modes,weekdayNumber,checkException,
 import {tiers,life,visits,drillFor,drillList,coachFor,referenceOK,revision,visitType,coachState,protectedNow,scoped,clubReady,conflictFor,assignmentFits,assignedTo,allowedAt,resolveBlocks,draftConflict,propose,applyProposal} from './instructor.js'
 import {skills,places,catalog,findDrill} from './drills.js'
 import {focusLimit,uid,record,iso,day,at,shift,monday,inWeek,validDate,weekdays,metrics,percentages,num,sum,mean,median,sd,fmt,metricValue,ordered,byDate,empty,phase,values,lastValue,liveLesson,allocate,results,testKey,assess,ratio,rank,decision,focusSkill,eligible,generate,linked,status,ensureWeek,rebuild,planBlocks,adherence,shotStats,corridor,report} from './engine.js'
-import {shotFields,roundFields,templates,stores,validatePractice,validateRow,validateState,csvText,decode,normalize,identity,signature,preview,digest,counts,pack,unpack} from './data.js'
+import {latestMap,mapGaps,summaryIdentity,summaryMetrics,summaryKinds,virtualRates,virtualLine,shotFields,roundFields,templates,stores,validatePractice,validateRow,validateState,csvText,decode,normalize,identity,signature,preview,digest,counts,pack,unpack} from './data.js'
 import {openVault,writeVault,readVault,vaultCurrent} from './vault.js'
 import {icon,brand,art,esc,dateLabel,tag,button,ib,card,sub,hint,spacer,row,numbers,field,numeric,note,select,tick,details,table,graph} from './view.js'
 import {sources} from './sources.js'
@@ -79,7 +79,7 @@ function go(t,sec=''){
 }
 
 function header(){
- $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.5.1</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
+ $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.6</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
 }
 function footer(){
  paintCloud()
@@ -494,7 +494,7 @@ function practice(){
  const shortBlock=!b.lessonId&&standard&&b.min<standard.min
  const pace=shortBlock?hint('Short block · '+b.min+' min. Stop at the timer even if the full sequence below calls for more. Use your normal pace and record only completed attempts.'+(b.score?' Fewer than '+s.profile.attempts+' attempts is practice only.':''),'notice')+spacer:''
  main.innerHTML=title(d.title,'Block '+(i+1)+' of '+d.results.length+' · '+d.place,act('Save & leave','leave'))+
- grid(card(b.name,buttons(tag(b.min+' min')+tag(b.skill))+spacer+hint(b.why)+spacer+pace+instructions(b)+
+ grid(card(b.name,buttons(tag(b.min+' min')+tag(b.skill))+spacer+hint(b.why)+spacer+pace+(!b.lessonId&&['map','mix','wedge','safe','virtual'].includes(b.drill)?distanceHint(b.drill==='wedge',b.drill,d.place):'')+instructions(b)+
  (b.score?`<div class="divider"></div><div class="between"><h3>${esc(b.score)}</h3><span class="counter" role="status" aria-live="polite">${b.hits}/${b.tries}</span></div>${sub(b.lessonId?'Use your instructor’s criteria. Reassess at review.':'Target '+s.profile.pass+'% · '+(previously?previously.status:'Use the same setup for a retest.'))}${spacer}<div class="flex scoring">${button('Miss','attempt','0','outline')+button('Hit','attempt','1','primary','ok')}</div>${buttons(act('Undo last','undo')+act('Set totals','totals'))}<div class="fields"><label>Setup or distance<input id="session-setup" value="${esc(b.setup)}" placeholder="e.g. 4 ft, large"></label><label>Level<select id="session-level">${[1,2,3,4,5].map(l=>'<option '+(l===b.level?'selected':'')+'>'+l+'</option>').join('')}</select></label></div>`:'')+
  spacer+`<label>Block notes<textarea id="session-notes" placeholder="What happened?">${esc(b.notes)}</textarea></label>`+sub('Next level · '+b.harder)+spacer+buttons((i?button('Previous','step','-1'):'')+primary(finish?'Finish & review':'Next block',finish?'finish':'step','1','arrow')+(!finish?act('End early','finish'):'')+act('Swap drill','swap'))),
  card('Block timer',`<div class="timer" id="timer"></div><p class="sub" id="elapsed"></p>`+spacer+button(d.started?'Pause':'Resume','pause','','soft wide')+act('Discard draft','discard'))+sub('The timer pauses when you leave the app. After an interruption, check actual minutes before saving.')+card('Session outline',join(d.results.map((r,j)=>row(r.name,timeText(r.elapsed)+' / '+r.min+' min',i===j?tag('Now'):act('Open','jump',j))))))
@@ -561,7 +561,7 @@ function performancePage(){
  let rows=counts.map(m=>{let a=values(s,m),x=a.at(-1);return [metrics[m],metricValue(m,x?.[m]),metricValue(m,a.at(-2)?.[m]),x?.date||'—',m==='fairway'&&x?.incomplete?'Incomplete':x?.window||'Unknown']})
  let accuracy=values(s,'accuracy').at(-1)
  let hist=series.map(x=>[x.date||'Earlier',metricValue(k,x[k]),x.source,x.roundCount??'?',x.window||'Unknown'])
- let left=card('Handicap & trends',select('metric','Measure',counts.map(m=>[m,metrics[m]]),k,'data-stat')+numbers([[metricValue(k,last?.[k]),'Latest'],[metricValue(k,prev?.[k]),'Previous'],[series.length,'Readings']])+graph(series.slice(-24).map(x=>x[k]),metrics[k])+sub('In recorded order · last 24. Unknown dates and overlapping periods limit trend interpretation.')+details('Data table',table(['Date','Value','Source','Rounds','Period'],hist))+
+ let left=card('Handicap & trends',(k==='index'?startingIndex():'')+select('metric','Measure',counts.map(m=>[m,metrics[m]]),k,'data-stat')+numbers([[metricValue(k,last?.[k]),'Latest'],[metricValue(k,prev?.[k]),'Previous'],[series.length,'Readings']])+graph(series.slice(-24).map(x=>x[k]),metrics[k])+sub('In recorded order · last 24. Unknown dates and overlapping periods limit trend interpretation.')+details('Data table',table(['Date','Value','Source','Rounds','Period'],hist))+
  (k==='gir'?hint('TheGrint’s 2020 groups averaged 44% at a 6 handicap and 59% at scratch. A population comparison only.')+ref('G05'):k==='three'?hint('Shot Scope’s scratch reference was one three-putt every 39.2 holes. Check first-putt distances and round length before comparing.')+ref('G10'):''),act('Update index','handicap'))+
  card('Statistical snapshots',table(['Measure','Latest','Prior','As of','Coverage'],rows)+sub('Each measure uses its own latest value. The two nine-hole averages are excluded from coaching.')+details('Held for reconciliation',table(['Date','Front','Back'],s.snapshots.filter(x=>!x.void&&(num(x.front)||num(x.back))).map(x=>[x.date||'Earlier',x.front,x.back]))),act('Add snapshot','snapshot'))
  let right=card('Season goal',numbers([[metricValue('index',hi),'Current'],[metricValue('index',p.goal),'Target']])+sub(p.end+' · '+(num(hi)&&hi<=p.goal?'Target reached':'Update from TheGrint. No index recalculation.')))+
@@ -573,7 +573,7 @@ function snapshot(indexOnly=false,old=null){
  let metricField=k=>numeric(k,metrics[k]+(percentages.includes(k)?' (%)':''),q[k]??'',k==='index'?-20:0,k==='index'?54:percentages.includes(k)?100:500,'any',indexOnly?'required':'')
  show(indexOnly?'Update handicap':'New snapshot',dateField(q.date||date)+field('source','Source',q.source||'TheGrint','text','required')+(indexOnly?'':field('window','Sample period or filter',q.window)+numeric('roundCount','Rounds covered',q.roundCount,1,100000,1)+
  '<label class="full">Reference screenshot · stays here<input type="file" accept="image/*" id="shot-image"></label><img class="shotpreview full" id="reference" hidden alt="Provided statistics">'+hint('Enter visible figures only. Use whole percentages, such as 44 for 44%. Blank fields stay unknown.'))+
- metricField('index')+sub('Enter a plus handicap as a negative value, e.g. −1.2 for +1.2.')+(!indexOnly?join(Object.keys(metrics).filter(k=>k!=='index').map(metricField))+tick('incomplete','Fairway coverage is incomplete',old?q.incomplete:true)+note('notes','Context',q.notes):''),f=>commitEntry('snapshots',normalize('snapshots',{...f,incomplete:f.incomplete?'yes':'no'},s),old),'Save reading')
+ metricField('index')+(indexOnly?tick('correctStart','Correct the starting index · retain original history'):'')+sub('Enter a plus handicap as a negative value, e.g. −1.2 for +1.2.')+(!indexOnly?join(Object.keys(metrics).filter(k=>k!=='index').map(metricField))+tick('incomplete','Fairway coverage is incomplete',old?q.incomplete:true)+note('notes','Context',q.notes):''),f=>commitEntry('snapshots',normalize('snapshots',{...f,...(f.correctStart?{window:'Corrected starting index'}:{}),incomplete:f.incomplete?'yes':'no'},s),old),'Save reading')
  if(!indexOnly)$('#shot-image').onchange=e=>{let file=e.target.files[0];if(file){if(screenImg)URL.revokeObjectURL(screenImg);screenImg=URL.createObjectURL(file);$('#reference').src=screenImg;$('#reference').hidden=false}}
 }
 async function commitEntry(type,obj,old=null,approved=false){
@@ -598,8 +598,9 @@ function roundPage(){
  card('Virtual golf',sub('Listed by holes completed and course settings. Never included in outdoor totals.')+matchedScores(sim,false)+join(sim.map(x=>entryRow('rounds',x))),act('Log virtual','round','virtual'))
 }
 function roundForm(kind='outdoor',q=null){
- let x=q||{},indoors=kind==='virtual'
- show(indoors?'Virtual golf':'Outdoor summary',dateField(x.date||date)+field('course','Course',x.course||'','text','required')+field('tees','Tees',x.tees)+numeric('holes','Holes completed',x.holes??(indoors?'':18),1,18,1,'required')+join(Object.entries(roundFields).map(([k,n])=>numeric(k,n,x[k]??'',0,500,1,k==='score'&&!indoors?'required':'')))+(indoors?field('settings','Putting, conditions, mulligans',x.settings,'text','','full')+field('segment','Holes played, e.g. front 9',x.segment):extraCounts(x)+select('cost','Confirmed costly category',['',...skills.slice(0,4)],x.cost)+tick('comparable','Comparable to my usual outdoor setup',x.comparable))+note('notes','Optional review',x.notes)+hint('Use actual penalty strokes. Add optional breakdowns only if known. Skip any unknown fields.'),f=>commitEntry('rounds',normalize('rounds',{...f,kind,comparable:f.comparable?'yes':'no'},s),q))
+ if(kind==='virtual')return virtualForm(q)
+ let x=q||{}
+ show('Outdoor summary',dateField(x.date||date)+field('course','Course',x.course||'','text','required')+field('tees','Tees',x.tees)+numeric('holes','Holes completed',x.holes??18,1,18,1,'required')+join(Object.entries(roundFields).map(([k,n])=>numeric(k,n,x[k]??'',0,500,1,k==='score'?'required':'')))+(extraCounts(x)+select('cost','Confirmed costly category',['',...skills.slice(0,4)],x.cost)+tick('comparable','Comparable to my usual outdoor setup',x.comparable))+note('notes','Optional review',x.notes)+hint('Use actual penalty strokes. Add optional breakdowns only if known. Skip any unknown fields.'),f=>commitEntry('rounds',normalize('rounds',{...f,kind,comparable:f.comparable?'yes':'no'},s),q))
 }
 const clubs=()=>s.clubs.filter(x=>x.active)
 const equipmentNames=()=>s.clubs.map(c=>[c.id,c.name+(c.active?'':' (retired)')])
@@ -630,13 +631,13 @@ function trackPage(){
  let filter='<div class="filters">'+select('club','Club',equipmentNames(),clubFilter,'data-bag')+select('swing','Swing',[...new Set([...s.profile.swings,...s.shots.map(x=>x.swing)])],swingFilter,'data-bag')+contextFilters()+'</div>'
  let gap=clubs().filter(c=>c.type!=='Putter').map(c=>[c.name,shotStats(ordered(s.shots.filter(x=>shotContext(x,c.id,swingFilter,lieFilter||'Mat',normFilter==='yes')&&!x.exclude)).slice(0,30))]).sort((a,b)=>(b[1].median??-1)-(a[1].median??-1))
  let tableShots=table(['Date','Series','#',...Object.values(shotFields),'Ball','Excluded'],shots.slice(0,150).map(x=>[x.date,x.session,x.order,...Object.keys(shotFields).map(k=>x[k]),x.ballType,x.exclude]))
- return filter+grid(card('Carry & dispersion',buttons(tag(a.grade)+tag(a.n+' carries'))+numbers([[fmt(a.median),'Median yd'],[fmt(a.sd),'Carry SD'],[fmt(a.lateralSD),'Side SD']])+scatter(recent)+sub('Up to 30 valid shots. Vertical axis is carry in yards. Missing values stay blank. '+a.left+' left · '+a.right+' right. A left finish alone does not prove a hook.')+spacer+
+ return mappingPanel(false)+filter+grid(card('Carry & dispersion',buttons(tag(a.grade)+tag(a.n+' carries'))+numbers([[fmt(a.median),'Median yd'],[fmt(a.sd),'Carry SD'],[fmt(a.lateralSD),'Side SD']])+scatter(recent)+sub('Up to 30 valid shots. Vertical axis is carry in yards. Missing values stay blank. '+a.left+' left · '+a.right+' right. A left finish alone does not prove a hook.')+spacer+
  details('Metric averages and sample counts',table(['Metric','Latest 30','n','Prior 30','n'],Object.entries(shotFields).map(([k,n])=>{
   let x=recent.map(r=>r[k]).filter(num),y=prior.map(r=>r[k]).filter(num);return [n,fmt(mean(x)),x.length,fmt(mean(y)),y.length]
  })))+sub('Previous median carry · '+fmt(b.median)+' yd. Match ball type and conditions before interpreting change.'),primary('Add shot','shot','','add'))+
  card('Shot history',tableShots+sub('Latest 150 shown. Export for full history.')+buttons(act('Import rows','import','shots')+act('Manage shots','manageShots'))),
- card('Distance map',sub(swingFilter+' · '+(lieFilter||'Mat')+' · median carry by club')+table(['Club','Yards','Gap','n'],gap.map(([name,x],i)=>[name,fmt(x.median),i&&num(x.median)?fmt(gap[i-1][1].median-x.median):'—',x.n]))+buttons(act('Edit equipment','bag')+act('Compare landing zones','corridor')))+
- carryHistory()+card('Bay assessments',sub('Use Map My Bag or Combine only where enabled. Log vendor scores separately. A local skills test can run in Range mode.')+buttons(act('Map a club','drill','map')+act('Random greens','drill','mix')+act('Log test','vendor'))+spacer+ref('T01')))
+ card('Individual shot gaps',sub(swingFilter+' · '+(lieFilter||'Mat')+' · median carry by club')+table(['Club','Yards','Gap','n'],gap.map(([name,x],i)=>[name,fmt(x.median),i&&num(x.median)?fmt(gap[i-1][1].median-x.median):'—',x.n]))+buttons(act('Edit equipment','bag')+act('Compare landing zones','corridor')))+
+ carryHistory()+card('Bay assessments',sub('Keep distance maps separate from skill tests. A local skills test can run in Range mode.')+buttons(act('Map a club','drill','map')+act('Random greens','drill','mix')+act('Log test','vendor'))+spacer+ref('T01')))
 }
 function corridorForm(){
  const options=clubs().filter(c=>c.type!=='Putter').map(c=>[c.id,c.name])
@@ -659,7 +660,7 @@ function corridorForm(){
 }
 function wedgePage(){
  let wedges=clubs().filter(c=>c.type==='Wedge')
- return '<div class="filters">'+contextFilters()+'</div>'+card('Wedge matrix',sub('Median carry in yards · sample SD · shot count. Choose a cell to see its history. Each swing and surface has its own series.')+spacer+
+ return mappingPanel(true)+'<div class="filters">'+contextFilters()+'</div>'+card('Wedge matrix',sub('Median carry in yards · sample SD · shot count. Choose a cell to see its history. Each swing and surface has its own series.')+spacer+
  '<div class="tablebox"><table><thead><tr><th>Club</th>'+join(s.profile.swings.map(sw=>'<th>'+esc(sw)+'</th>'))+'</tr></thead><tbody>'+join(wedges.map(c=>'<tr><th>'+esc(c.name)+'</th>'+join(s.profile.swings.map((sw,i)=>{
   let a=shotStats(ordered(s.shots.filter(x=>shotContext(x,c.id,sw,lieFilter||'Mat',normFilter==='yes')&&!x.exclude)).slice(0,30))
   return '<td>'+button(a.n?fmt(a.median)+' ± '+fmt(a.sd)+' · '+a.n:'Add carry','cell',c.id+'|'+i,'soft')+'</td>'
@@ -691,17 +692,17 @@ function testPage(){
  const tests=assess(s),records=s.sessions.filter(x=>!x.void&&x.vendor)
  return card('Skill assessments',hint('Compare like setups. Enter a setup and at least '+s.profile.attempts+' attempts on two dates within '+s.profile.days+' days. Your pass mark is '+s.profile.pass+'%.')+spacer+(tests.length?join(tests.map((t,i)=>{
   let r=t.list[0];return details(r.name+(r.drillRev?' · v'+r.drillRev:'')+' · '+r.place+' · '+(r.setup||'No setup')+' · L'+r.level+' · '+t.status,graph(t.list.slice(0,15).reverse().map(x=>Math.round(x.hits/x.tries*100)),r.name)+table(['Date','Score','Rate'],t.list.map(x=>[x.date,x.hits+'/'+x.tries,pct(x.hits/x.tries)]))+hint(r.lessonId?'Keep the instructor’s change until it is reviewed.':t.status==='Advance'?drillFor(s,r.drill)?.harder||'Consult your instructor.':t.status==='Simplify'?'Use a wider target for a separate series.':'Repeat this task without changing the setup.'))
- })):sub('Your first scored practice will appear here.')),act('Log test','manual'))+spacer+card('TrackMan assessments',matchedScores(records,true)+join(ordered(records).map(x=>row(x.title,dateLabel(x.date)+' · '+x.setup,tag(x.vendor))))||sub('Record a Combine or other standardized score. Keep the same settings for comparisons.'),act('Add result','vendor'))
+ })):sub('Your first scored practice will appear here.')),act('Log test','manual'))+spacer+card('TrackMan assessments',matchedScores(records,true)+join(ordered(records).map(x=>row(x.title,dateLabel(x.date)+' · '+x.setup,tag(x.vendor))))||sub('Record a standardized score. Keep the same settings for comparisons.'),act('Add result','vendor'))
 }
 function vendorForm(){
- show('TrackMan assessment',dateField()+field('title','Test name','Combine','text','required')+field('setup','Settings / version','','text','required')+field('vendor','Vendor result','','text','required')+numeric('minutes','Additional minutes',0,0,300,1,'required')+sub('Leave at zero if already included in a logged session.'),f=>save(n=>n.sessions.push(record({...f,minutes:+f.minutes,place:'TrackMan',complete:true,results:[]})),'Assessment saved'))
+ show('TrackMan assessment',dateField()+field('title','Test name','Range test','text','required')+field('setup','Settings / version','','text','required')+field('vendor','Vendor result','','text','required')+numeric('minutes','Additional minutes',0,0,300,1,'required')+sub('Leave at zero if already included in a logged session.'),f=>save(n=>n.sessions.push(record({...f,minutes:+f.minutes,place:'TrackMan',complete:true,results:[]})),'Assessment saved'))
 }
 function goalCard(){
  const goals=s.goals.filter(x=>!x.void)
  return card('Milestones',join(goals.map(x=>row(x.title,x.due+(x.done?' · Achieved':''),act(x.done?'Reopen':'Complete','goalToggle',x.id))))||sub('Set a measurable target for your next assessment.'),act('Add goal','goal'))
 }
 function entryRow(k,x){
- let pair=({sessions:[x.title,x.minutes+' min · '+x.place],rounds:[(x.course||'Round')+' · '+x.holes+' holes',x.kind+' · '+(x.score??'unscored')+(x.settings?' · '+x.settings:'')],snapshots:[x.source,x.window||'Snapshot'],lessons:[x.title,s.priorities.some(p=>p.lessonId===x.id&&p.state==='Active')?'Active lesson':'Lesson'],legacy:[x.Drill||x.Type,'Original · '+x.Date],events:[x.kind,x.reason||x.from||'Plan revision']})[k]
+ let pair=({sessions:[x.title,x.minutes+' min · '+x.place],rounds:[(x.course||'Round')+' · '+x.holes+' holes',x.kind+' · '+(x.kind==='virtual'?virtualLine(x):x.score??'unscored')],snapshots:[x.source,x.window||'Snapshot'],lessons:[x.title,s.priorities.some(p=>p.lessonId===x.id&&p.state==='Active')?'Active lesson':'Lesson'],legacy:[x.Drill||x.Type,'Original · '+x.Date],events:[x.kind,x.clubLabel||x.reason||x.from||'Plan revision']})[k]
  return row(pair[0],(k==='legacy'?'':dateLabel(x.date)+' · ')+pair[1],ib('next','Open '+pair[0],'entry',k+'|'+x.id))
 }
 let historyLimit=50
@@ -714,7 +715,7 @@ function entry(id){
  let [k,key]=id.split('|'),x=s[k].find(a=>a.id===key)
  if(k==='lessons')return lessonView(key)
  let rows=Object.entries(x).filter(([a,v])=>!['id','slot','createdAt','started','elapsed','step','batch','raw'].includes(a)&&v!=null&&typeof v!=='object')
- show('Record details',join(rows.map(([a,v])=>row(k==='snapshots'?metrics[a]||a:a,String(v))))+spacer+
+ show('Record details',join(rows.map(([a,v])=>row(k==='snapshots'?metrics[a]||a:k==='rounds'?roundCaptions[a]||a:summaryMetrics[a]?.[0]||a,String(v))))+spacer+
  (k==='legacy'?hint('Preserved as an original record. Check round length and practice units before using any figures.'):k==='sessions'?buttons(primary('Summary','summary',key)+act('Archive','archive',id)):k==='rounds'?buttons(primary('Correct round','editRound',key)+act('Archive','archive',id)):k==='snapshots'?x.baseline?hint('Protected baseline. Add a separate observation to update it.'):buttons(primary('Correct snapshot','editSnap',key)+act('Archive','archive',id)):''))
 }
 
@@ -986,21 +987,161 @@ function availability(){
   validateState(n);rebuild(n,date)
  },'Availability updated'),'Apply schedule')
 }
+
+const clubTypes=['Wood','Iron','Wedge','Putter']
+const formGrid=body=>'<div class="fields">'+body+'</div>'
+const seriesName=c=>c.name+(num(c.loft)?' · '+c.loft+'°':'')
 function bagForm(){
- show('Bag & wedge swings',hint('Uncheck a retired club to keep its history separate. Add its replacement with a new ID.')+join(s.clubs.map(c=>`<label class="check"><input type="checkbox" name="c${c.id}" ${c.active?'checked':''}>${esc(c.name)} · ${esc(c.type)}</label>`))+field('newClub','Add club')+select('type','Club type',['Wood','Iron','Wedge','Putter'])+field('swings','Swing names, separated by commas',s.profile.swings.join(', '),'text','required','full'),f=>save(n=>{
-  n.clubs.forEach(c=>c.active=!!f['c'+c.id])
-  if(f.newClub.trim())n.clubs.push(record({name:f.newClub.trim(),type:f.type,active:true}))
-  let active=n.clubs.filter(c=>c.active)
-  assert(active.length&&new Set(active.map(c=>c.name.toLowerCase())).size===active.length,'Use distinct active club names and keep one or more clubs.')
-  n.profile.swings=[...new Set(f.swings.split(',').map(x=>x.trim()).filter(Boolean))]
-  if(!active.some(c=>c.id===clubFilter))clubFilter=''
-  if(!n.profile.swings.includes(swingFilter))swingFilter=n.profile.swings[0]
+ const bag=s.clubs
+ const lines=bag.map((c,i)=>'<div class="clubLine full">'+tick('c'+c.id,seriesName(c)+' · '+c.type+(c.active?'':c.removed?' · removed':' · archived'),c.active)+
+  details('Edit '+c.name,formGrid(field('name'+i,'Club name',c.name,'text','required')+numeric('loft'+i,'Loft °',c.loft??'',0,90)+select('type'+i,'Type',clubTypes,c.type)+
+  (!c.active&&!c.removed?tick('remove'+i,'Remove from archived list · recoverable'):'')+sub('Replacing equipment? Archive this club and add the replacement separately.')) )+'</div>')
+ const removed=lines.filter((_,i)=>bag[i].removed)
+ const equipment=join(lines.filter((_,i)=>!bag[i].removed))+(removed.length?details('Removed clubs · '+removed.length,sub('Check a club and save to return it to the active bag.')+join(removed)):'')
+ show('Bag & wedge swings',hint('Uncheck and save to archive. Recheck to reactivate. Edit an archived club to remove it from the list. All history is retained.')+
+ field('newClub','Add club')+select('type','Club type',clubTypes)+numeric('loft','New loft °','',0,90)+
+ field('swings','Wedge feels · separate with commas',s.profile.swings.join(', '),'text','required','full')+sub('Keep Full to share full carries with Map My Bag. Earlier names stay in history.')+
+ equipment,f=>save(n=>{
+   n.clubs.forEach((c,i)=>{
+    c.name=f['name'+i].trim()
+    c.type=f['type'+i]
+    if(f['loft'+i]!=='')c.loft=+f['loft'+i];else delete c.loft
+    c.active=!!f['c'+c.id]
+    if(c.active)delete c.removed
+    else if(f['remove'+i])c.removed=true
+   })
+   assert(f.newClub.trim()||!f.loft,'Give the new club a name.')
+   if(f.newClub.trim())n.clubs.push(record({name:f.newClub.trim(),type:f.type,active:true,...(f.loft?{loft:+f.loft}:{})}))
+   let active=n.clubs.filter(c=>c.active)
+   assert(active.length&&new Set(active.map(c=>c.name.toLowerCase())).size===active.length,'Use distinct active club names and keep one or more clubs.')
+   n.profile.swings=f.swings.split(',').map(x=>x.trim()).filter(Boolean)
+   assert(n.profile.swings.length&&new Set(n.profile.swings.map(x=>x.toLowerCase())).size===n.profile.swings.length,'Enter distinct swing names.')
+   if(!active.some(c=>c.id===clubFilter))clubFilter=''
+   if(!n.profile.swings.includes(swingFilter))swingFilter=n.profile.swings[0]
  },'Bag saved'))
 }
-const quick=()=>'<div class="actions">'+join([['Practice','manual'],['Lesson','lesson'],['Snapshot','snapshot'],['Handicap','handicap'],['Outdoor round','round'],['Virtual golf','virtual'],['TrackMan shot','shot'],['Skills test','vendor'],['Import file','import'],['Weekly review','review']].map(([name,a])=>button(name,a,'','soft')) )+'</div>'
+const roundCaptions={...roundFields,relative:'Score relative to par',gimme:'Gimmes',settings:'Putting & conditions',segment:'Holes played',...Object.fromEntries(virtualRates.map(([k,_,label])=>[k+'Pct',label+' %']))}
+const referenceField=()=>details('Use a screenshot',field('refImage','Local reference only','','file','accept="image/*" id="shot-image"')+'<img class="shotpreview full" id="reference" hidden alt="Reference for manual entry">'+sub('Copy only what you can read. The image stays on this device.'))
+function wireReference(){
+ $('#shot-image').onchange=e=>{let file=e.target.files[0];if(file){if(screenImg)URL.revokeObjectURL(screenImg);screenImg=URL.createObjectURL(file);$('#reference').src=screenImg;$('#reference').hidden=false}}
+}
+function virtualForm(old){
+ const x=old||{}
+ const optNum=(k,n,max=500)=>numeric(k,n,x[k]??'',0,max,1)
+ show('Virtual golf',dateField(x.date||date)+numeric('holes','Holes played',x.holes??'',1,18,1,'required')+
+ field('course','Course',x.course,'text','required','full')+
+ select('direction','Score vs par',['Over','Under','Even','Unknown'],num(x.relative)?x.relative<0?'Under':x.relative===0?'Even':'Over':'Over')+
+ numeric('relative','Strokes from par',num(x.relative)?Math.abs(x.relative):'',0,500,1)+note('notes','Observations',x.notes)+
+ details('Optional score & simulator settings',formGrid(optNum('score','Total strokes')+field('tees','Tees',x.tees)+field('settings','Putting mode & conditions',x.settings)+field('gimme','Gimmes · e.g. 6 ft or off',x.gimme)+field('segment','Which holes? e.g. 1–7',x.segment)+sub('Automatic putting and gimmes can change scores. Compare like settings only.')))+
+ details('Optional stats',formGrid(optNum('putts','Putts')+optNum('three','Holes with three putts')+optNum('penalty','Penalty strokes')+
+ hint('Use a percentage OR counts for each stat. For greens we use holes played if you leave the total blank. For other stats enter the total only if known.')+
+ join(virtualRates.map(([a,b,title])=>'<h3>'+esc(title)+'</h3>'+numeric(a+'Pct','Percent · 0–100',x[a+'Pct']??'')+optNum(a,roundFields[a],18)+optNum(b,roundFields[b],18)))))+referenceField(),f=>{
+  if(f.direction==='Unknown'){assert(!f.relative,'Clear strokes or choose Over or Under.');delete f.relative}
+  else if(f.direction==='Even'){assert(!+f.relative,'Even par means zero strokes from par.');f.relative=0}
+  else if(f.relative!=='')f.relative=+f.relative*(f.direction==='Under'?-1:1)
+  if(f.gir!==''&&f.girChances==='')f.girChances=f.holes
+  if(f.relative!==undefined&&f.relative!==''&&f.score!=='')assert(+f.score-f.relative>=+f.holes,'Total strokes and score relative to par disagree.')
+  return commitEntry('rounds',normalize('rounds',{...x,...f,kind:'virtual'},s),old)
+ },'Save virtual round')
+ wireReference()
+}
+function summaryInputs(i,label,tech){
+ const input=(k,n)=>{
+  const [name,min,max]=summaryMetrics[k]
+  return numeric(k+i,n||name,'',min,max,k==='samples'?1:'any','inputmode="'+(min<0?'text':'decimal')+'"')
+ }
+ return '<div class="full measure">'+input('average',label)+details(tech?'Session metrics':'More',formGrid(join(Object.keys(summaryMetrics).filter(k=>k!=='average').map(k=>input(k)))))+'</div>'
+}
+function summaryForm(kind){
+ const tech=kind==='Technical practice', wedge=kind==='Wedge test'
+ const bag=clubs().filter(c=>wedge?c.type==='Wedge':c.type!=='Putter')
+ const cells=tech?[{}]:bag.flatMap(c=>(wedge?s.profile.swings:['Full']).map(swing=>({c,swing})))
+ if(!cells.length)return bagForm()
+ show(tech?'Technical practice':wedge?'Wedge test':'Map My Bag',dateField()+field('conditions','Session or conditions')+
+ (tech?select('clubId','Summary covers',[['','Whole session'],...clubs().map(c=>[c.id,seriesName(c)])])+numeric('minutes','New minutes to log','',1,1440,1)+sub('Leave minutes blank if already logged. Add another summary for a different club. These averages stay out of your carry map.'):hint('Enter average carry in yards for any rows. Empty rows stay unchanged. Specify a different session name for another test on the same date.'))+
+ referenceField()+join(cells.map(({c,swing},i)=>summaryInputs(i,tech?'Average carry · yd':seriesName(c)+(wedge?' · '+swing:'')+' (yd)',tech)))+
+ note('notes','Notes or extra readings with units'),f=>save(n=>{
+  assert(f.date<=day(),'Choose a measurement date up to today.')
+  const sessionId=tech&&f.minutes?uid():null
+  const batch=[]
+  cells.forEach(({c,swing},i)=>{
+   const readings=Object.fromEntries(Object.keys(summaryMetrics).filter(k=>f[k+i]!=='').map(k=>[k,+f[k+i]]))
+   if(!tech&&!Object.keys(readings).length)return
+   const club=c||clubs().find(z=>z.id===f.clubId)
+   const item=record({kind,date:f.date,clubId:club?.id||'',clubLabel:club?seriesName(club):'Whole session',swing:swing||'Session',conditions:f.conditions.trim(),notes:f.notes.trim(),...readings,...(sessionId?{sessionId}:{})})
+   assert(tech||item.average>0,'Add average carry for '+item.clubLabel+' or clear its extra fields.')
+   assert(!n.events.some(v=>!v.void&&v.kind===kind&&summaryIdentity(v)===summaryIdentity(item)),item.clubLabel+' already saved for this date and session. Check history before adding another.')
+   batch.push(item)
+  })
+  assert(batch.length,'Enter at least one average carry.')
+  if(sessionId)n.sessions.push(record({id:sessionId,title:'Technical practice · '+batch[0].clubLabel,date:f.date,place:'TrackMan',minutes:+f.minutes,results:[],complete:true,notes:f.notes.trim()}))
+  n.events.push(...batch)
+ },'Saved on this device'),tech?'Save summary':'Save measured carries')
+ wireReference()
+}
+
+
+function gapTitle(g){return g.a.label+' / '+g.b.label}
+function distanceHint(wedge=false,task='',place=''){
+ if(protectedNow(s,date).length)return ''
+ let rows=latestMap(s,wedge,date)
+ if(task==='map')rows=rows.filter(x=>x.type==='Iron')
+ if(task==='safe')rows=rows.filter(x=>x.type!=='Wedge')
+ if(task==='mix')rows=rows.filter(x=>x.type!=='Wood')
+ if(place==='Short area')rows=rows.filter(x=>x.average<=45)
+ const gaps=mapGaps(rows)
+ if(!rows.length)return ''
+ const gap=gaps.find(g=>g.flag==='SD bands overlap'||g.flag==='Close carries')||gaps.find(g=>g.flag==='Test the gap')
+ if(task)return hint('Carry reference · '+rows.slice(0,4).map(x=>x.label+' '+fmt(x.average)+' yd').join(' · ')+'. Check conditions and follow the drill below.')+spacer
+ return hint(gap?gapTitle(gap)+' · '+fmt(gap.yards)+' yd apart. Alternate three shots each under the same conditions. Check separation before relying on the gap.':'Measured carry · '+rows[0].label+' '+fmt(rows[0].average)+' yd. Verify today’s carry and choose a landing area away from trouble.')+spacer
+}
+function targetFinder(wedge){
+ const rows=latestMap(s,wedge,date)
+ show('Plan a carry',numeric('target','Landing distance · yd','',1,700,'any','required')+hint('Use a safe landing area. Allow room for dispersion, lie, wind and rollout. Carry averages do not guarantee a hazard clearance.')+'<div class="full" id="carryAdvice" aria-live="polite"></div>',f=>{
+  const nearest=[...rows].sort((a,b)=>Math.abs(+f.target-a.average)-Math.abs(+f.target-b.average)).slice(0,3)
+  $('#carryAdvice').innerHTML=hint('Nearest measured averages · '+(protectedNow(s,date).length?'Follow your instructor’s club and swing restrictions.':'Use only if appropriate for the shot.'))+
+   join(nearest.map(x=>row(x.label,fmt(x.average)+' yd · '+fmt(Math.abs(f.target-x.average))+' yd '+(f.target>x.average?'short':f.target<x.average?'long':'difference')+' · '+x.date+(num(x.spread)?' · SD '+fmt(x.spread):' · variability unknown'))))
+ },'Compare carries')
+}
+function mappingPanel(wedge){
+ const bag=clubs().filter(c=>wedge?c.type==='Wedge':c.type!=='Putter'),rows=latestMap(s,wedge,date)
+ const gaps=mapGaps(rows)
+ const history=ordered(s.events.filter(v=>!v.void&&[...summaryKinds,'carry report'].includes(v.kind)&&(!wedge||v.kind==='Wedge test'||s.clubs.some(c=>c.id===v.clubId&&c.type==='Wedge'))))
+ const swings=wedge?s.profile.swings:['Full']
+ const matrix=table(['Club',...swings],bag.map(c=>[seriesName(c),...swings.map(sw=>{
+  const x=rows.find(x=>x.clubId===c.id&&x.swing===sw)
+  return x?fmt(x.average):'—'
+ })]))
+ const log=history.map(x=>row(x.date+' · '+(x.clubLabel||nameOfClub(x.clubId))+' · '+x.swing,[x.kind,x.conditions,...Object.keys(summaryMetrics).filter(k=>num(x[k])).map(k=>summaryMetrics[k][0]+' '+fmt(x[k],2)),x.notes].filter(Boolean).join(' · '),act('Archive','archive','events|'+x.id)))
+ return card(wedge?'Wedge carries':'Map My Bag',buttons(primary(wedge?'Log wedge test':'Update carries',wedge?'wedgeSummary':'mapBag')+(!wedge?button('Technical practice','techSummary'):'')+act('Edit bag','bag')+(rows.length?act('Plan a carry','targetFinder',wedge?'wedge':'bag'):''))+
+ sub('Latest measured averages in yards. A dash means unknown. Rolling reports are never added together. Full wedge carries appear in both views.')+matrix+
+ (gaps.length?details('Distance gaps · '+gaps.filter(x=>x.flag!=='—').length+' to check',table(['Longer / shorter','Gap · yd','Review'],gaps.map(g=>[gapTitle(g),fmt(g.yards),g.flag]))+sub('Check gaps up to 5 yd or from 16 yd and overlapping ±1 SD bands. These are practice cues. Confirm comparable settings in history.')):'')+
+ distanceHint(wedge)+details('Summary history · '+history.length,join(log)||sub('No measurements saved.')))+spacer
+}
+function startingIndex(){
+ const series=values(s,'index'),start=series.filter(x=>x.window==='Corrected starting index').at(-1)
+ if(!start)return ''
+ const delta=series.at(-1).index-start.index
+ return hint('Corrected start '+metricValue('index',start.index)+' · '+(delta===0?'No change':fmt(Math.abs(delta))+(delta<0?' lower':' higher'))+' since '+start.date+'. The original planning snapshot stays in History.')+spacer
+}
+
+function homePutting(){
+ const slot=weekSlots(monday(date)).find(x=>x.date===date&&x.place==='Home'&&status(s,x,date)==='planned'&&x.id!==s.draft?.slot&&planBlocks(s,x).every(b=>b.skill==='Putting'&&!b.held))
+ const drills=drillList(s).filter(d=>d.skill==='Putting'&&d.places.includes('Home')&&allowedAt(s,soloSlot(d,'Home'),d))
+ show('Home putting',numeric('minutes','Minutes','',1,1440,1,'required inputmode="numeric"')+select('drill','Drill',[['','Unscored'],...drills.map(d=>[d.id,d.name])])+
+ (slot?tick('credit','Completed today’s scheduled home session · '+slot.planned+' min'):'')+
+ details('Optional results & notes',formGrid(numeric('hits','Successes','',0,9999,1)+numeric('tries','Attempts','',1,9999,1)+field('setup','Distance and cup')+note('notes','Notes'))),f=>{
+  const d=drills.find(d=>d.id===f.drill)
+  assert(!f.hits&&!f.tries||d?.score&&f.hits&&f.tries&&+f.hits<=+f.tries,'Choose a scored drill and enter successes and attempts.')
+  const owner=d?.custom?assignedTo(s,f.credit?slot:soloSlot(d,'Home'),d):null
+  const item=record({date,place:'Home',title:d?.name||'Home putting',minutes:+f.minutes,notes:f.notes,complete:true,...(slot&&f.credit?{slot:slot.id,commitment:slot.planned}:{}),results:d?[{name:d.name,drill:d.id,skill:d.skill,level:d.level,setup:f.setup,hits:+f.hits,tries:+f.tries,drillRev:d.rev,priorityId:owner?.id,lessonId:owner?.lessonId,priorityRev:owner?.rev}]:[]})
+  return save(n=>n.sessions.push(item),'Putting saved')
+ },'Save putting')
+}
+const quick=()=>'<div class="actions">'+join([['Practice','manual'],['Home putting','homePutting'],['Lesson','lesson'],['Snapshot','snapshot'],['Handicap','handicap'],['Outdoor round','round'],['Virtual golf','virtual'],['Technical practice','techSummary'],['Map My Bag','mapBag'],['Wedge test','wedgeSummary'],['TrackMan shot','shot'],['Skills test','vendor'],['Import file','import'],['Weekly review','review']].map(([name,a])=>button(name,a,'','soft')) )+'</div>'
 function guide(){
  show('Guide & references',hint('Open Today and start the scheduled visit. For ad hoc practice choose a drill. Always use TheGrint on the course.')+spacer+
- sub('Use Log → Lessons to add a technical priority, review restrictions or approve replacement minutes. Drills → My drills stores your assignments. Export from 2.0 through 2.4 and restore into 2.5 to move older work.')+sub('Under Week, add an exception for one day, a range or a recurring change. Review affected visits before saving. Restrictions never create catch-up time.')+sub('Settings changes your bag, goals and time. Log holds your lessons, historical records, weekly review and JSON backup. Export a copy before clearing this browser or switching devices.')+
+ sub('Use Log → Lessons to add a technical priority, review restrictions or approve replacement minutes. Drills → My drills stores your assignments. Updating on the same website keeps this device’s saved records. Keep independent backups.')+sub('Under Week, add an exception for one day, a range or a recurring change. Review affected visits before saving. Restrictions never create catch-up time.')+sub('Settings changes your bag, goals and time. Log holds your lessons, historical records, weekly review and JSON backup. Export a copy before clearing this browser or switching devices.')+
  sub(privateSetup?'This file runs without hosting. Open the same file in the same normal browser profile. For the installable version, serve the separate web folder over HTTPS.':'Install from a browser menu where supported, or Share → Add to Home Screen on iPhone. Confirm Offline ready before disconnecting.')+
  sub('Storage belongs to this browser profile and origin. Anyone using the same profile may access it. See Log → Data for this device’s Google connection and last verified revision. Always keep private backups outside the browser.')+spacer+
  details('Research register · 44 sources',join(Object.entries(sources).map(([key,v])=>'<p>'+ref(key)+'</p>'+sub(v[1])+spacer)))+act('Backup & restore','data'))
@@ -1011,7 +1152,7 @@ function dataPage(){
  join(Object.keys(templates).map(type=>row(({snapshots:'Stat snapshots',rounds:'Outdoor & virtual',shots:'TrackMan readings',legacy:'Original Sheet'})[type],s[type].filter(x=>!x.void).length+' records',buttons(act('Template','template',type)+act('CSV','csv',type)))))+
  sub('Shot units · yards, degrees, mph and rpm. Right is positive. Percentages use 0–100. Date format YYYY-MM-DD.')+details('Example field mapping',table(['Data','Fields'],[['Shots','session, order, club, swing, lie, normalized, carry, side'],['Rounds','kind = outdoor or virtual, holes, score'],['Snapshots','source, window, gir, putts, index'],['Legacy','Original seven Sheet columns']]))+details('Import history',join(s.imports.map(x=>row(x.type,x.date+' · '+x.count+' accepted · '+x.held+' held')))||sub('No imports.'))),
  card('Practice CSVs',sub('Use these for analysis. Restore from the full backup below.')+buttons(act('Sessions','csv','sessions')+act('Drill results','csv','results')+act('Lessons','csv','lessons')))+
- card('Backup & recovery',sub('Keep an independent copy of your data. CSV extracts are for analysis. Use JSON to restore all records, including assignments and saved drafts. Versions 2.0 through 2.4 transfer here. Keep separate backups even when connected. Confirm the latest revision before switching devices.')+spacer+button('Export full backup','backup','','primary wide','down')+spacer+button('Export encrypted backup','secure','','soft wide')+sub('The full backup above is readable JSON. Choose encrypted for transfers. This protects the file only.')+spacer+button('Restore JSON','restore','','outline wide')+spacer+act('Previous restore point','rollback')+sub(s.backup?'Last export requested '+s.backup:'No export recorded on this device.')+spacer+hint('Backups contain private information. Keep them off public repositories. Verify a full backup before any restore or device change.','notice'))+
+ card('Backup & recovery',sub('Keep an independent copy of your data. CSV extracts are for analysis. Use JSON to restore all records, including assignments and saved drafts. Versions 2.0 through 2.6 are supported. Keep separate backups even when connected. Confirm the latest revision before switching devices.')+spacer+button('Export full backup','backup','','primary wide','down')+spacer+button('Export encrypted backup','secure','','soft wide')+sub('The full backup above is readable JSON. Choose encrypted for transfers. This protects the file only.')+spacer+button('Restore JSON','restore','','outline wide')+spacer+act('Previous restore point','rollback')+sub(s.backup?'Last export requested '+s.backup:'No export recorded on this device.')+spacer+hint('Backups contain private information. Keep them off public repositories. Verify a full backup before any restore or device change.','notice'))+
  card('Storage',sub('Saves use IndexedDB and can be lost if site data is cleared. Request persistent storage if supported.')+act('Check storage','persist')+act('Guide & research','guide')))
 }
 function importForm(type='snapshots'){
@@ -1112,6 +1253,11 @@ async function action(a,id){
  case 'homeAlternative':return reviewHome(id)
  case 'replaceVisit':return reviewReplacement(id)
  case 'priorities':return priorities()
+ case 'homePutting':return homePutting()
+ case 'mapBag':return summaryForm('Bag mapping')
+ case 'wedgeSummary':return summaryForm('Wedge test')
+ case 'techSummary':return summaryForm('Technical practice')
+ case 'targetFinder':return targetFinder(id==='wedge')
  case 'bag':return bagForm()
  case 'tests':return go('Stats','Tests')
  case 'history':return go('Log','History')
@@ -1183,7 +1329,9 @@ async function action(a,id){
  case 'older':historyLimit+=50;return render()
  case 'archive':{
   let [k,key]=id.split('|')
-  return show('Archive entry',hint('The record stays in your backup but is excluded from results. Any related commitment becomes open again.')+tick('ok','Confirm archive'),f=>{assert(f.ok,'Confirm first');return save(n=>{let x=n[k].find(r=>r.id===key);assert(!x.baseline,'Protected baseline');x.void=true},'Entry archived',false,true)},'Archive')
+  return show('Archive entry',hint('The record stays in your backup but is excluded from results. Any related commitment becomes open again. Technical summaries and their linked minutes archive together.')+tick('ok','Confirm archive'),f=>{assert(f.ok,'Confirm first');return save(n=>{let x=n[k].find(r=>r.id===key);assert(!x.baseline,'Protected baseline');x.void=true
+   if(k==='events'&&x.kind==='Technical practice'&&x.sessionId){const linked=n.sessions.find(t=>t.id===x.sessionId);if(linked)linked.void=true}
+   if(k==='sessions')for(const e of n.events)if(e.kind==='Technical practice'&&e.sessionId===key)e.void=true},'Entry archived',false,true)},'Archive')
  }
  case 'lesson':return lessonForm()
  case 'lessonView':return lessonView(id)
@@ -1325,16 +1473,16 @@ function outdoorBreakdown(rows){
 function matchedScores(rows,vendor){
  const groups=new Map()
  for(const x of ordered(rows)){
-  const labels=vendor?[x.title,x.setup]:[x.course,x.tees,x.holes+' holes',x.settings,x.segment||(x.holes===18?'Full round':'')]
+  const labels=vendor?[x.title,x.setup]:[x.course,x.tees,x.holes+' holes',num(x.relative)?'Relative':'Gross',x.settings,x.gimme||'Gimmes unspecified',x.segment||(x.holes===18?'Full round':'')]
   if(labels.some(v=>!String(v??'').trim()))continue
-  const value=vendor?(/^[+-]?\d+(\.\d+)?$/.test(String(x.vendor).trim())?Number(x.vendor):null):x.score
+  const value=vendor?(/^[+-]?\d+(\.\d+)?$/.test(String(x.vendor).trim())?Number(x.vendor):null):(x.relative??x.score)
   if(!num(value)||Math.abs(value)>1000000)continue
   const key=JSON.stringify(labels.map(v=>String(v).trim()))
   if(!groups.has(key))groups.set(key,{labels,seq:[]})
   groups.get(key).seq.push([x.date,value])
  }
  const sets=[...groups.values()].filter(v=>v.seq.length>=2)
- return sub(vendor?'Compare numeric results only for the exact same test name and settings. Enter score scale and protocol version in Settings. Vendor scoring stays external.':'Compare scored rounds with matching course, tees, hole count and settings. Identify the same holes for partial rounds.')+
+ return sub(vendor?'Compare numeric results only for the exact same test name and settings. Enter score scale and protocol version in Settings. Vendor scoring stays external.':'Compare scored rounds with matching course, tees, hole count, putting and gimme settings. Confirm any unspecified details before comparing. Identify the same holes for partial rounds.')+
  join(sets.map(({labels,seq})=>details(labels.join(' · ')+' · '+seq.length+' results',graph(seq.slice(0,20).reverse().map(x=>x[1]),labels.join(' · '))+sub('Latest 20 plotted. Most recent change · '+fmt(seq[0][1]-seq[1][1],2)+' points or strokes. Verify comparable conditions.')+table(['Date','Result'],seq))))
 }
 function carryHistory(){
@@ -1376,7 +1524,7 @@ function cloudCard(){
   (!cfg||!tokenValue()?primary(syncLink?'Reconnect to Google':pairing?'Sign in with Google':'Connect Google Sheets',cfg?'cloudAuth':'cloudSetup'):'')+
   (cfg&&tokenValue()?act('Choose Sheet','cloudChoose'):'')+
   (cfg?act('Disconnect','cloudForget'):'')+act('Setup & safety','cloudInfo'))
- return card('Private sync',sub('Road to Scratch 2.5.1')+hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
+ return card('Private sync',sub('Road to Scratch 2.6')+hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
   (syncMessage&&syncMessage!==statusLine()?sub(syncMessage):'')+
   sub('Last successful sync · '+syncTime()+(syncLink?' · revision '+syncLink.seq:''))+
   (cfg?sub('Sheet ending '+cfg.id.slice(-6)+' · '+(syncLink?.deviceKey?'Remembered on this device':'Unlock each session')):'')+
@@ -1628,5 +1776,6 @@ document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){paintCloud();scheduleSync(1500)}
 })
 window.addEventListener('focus',()=>scheduleSync(1800))
+modal.addEventListener('invalid',e=>{for(let el=e.target;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true},true)
 boot()
 

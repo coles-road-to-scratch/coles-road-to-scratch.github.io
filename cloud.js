@@ -180,6 +180,8 @@ export function mergeHistory(original,local,remote){
    let key
    if(['rounds','shots','snapshots','legacy'].includes(k))key=identity(k,r)
    if(k==='sessions')key=r.slot||JSON.stringify([r.date,r.title,r.place,r.minutes])
+   if(k==='events'&&['Bag mapping','Wedge test','Technical practice','carry report'].includes(r.kind))
+    key=JSON.stringify([r.kind==='Technical practice'?'practice':'carry',r.date,r.clubId,r.swing?.trim().toLowerCase()])
    if(k==='events'&&r.kind==='readiness')key='reading'+r.date
    if(k==='goals')key=JSON.stringify([r.title,r.due])
    if(r.replaces)key='corrected'+r.replaces

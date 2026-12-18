@@ -32,7 +32,10 @@ export function phase(p,date){
  return md>=winter||md<spring?'Winter':md<summer?'Transition':md<fall?'Scoring':md<review?'Pressure':'Review'
 }
 export function values(s,k,until=day()){
- return s.snapshots.filter(x=>(!x.date||x.date<=until)&&num(x[k])&&!x.void).sort(byDate)
+ const history=s.snapshots.filter(x=>(!x.date||x.date<=until)&&num(x[k])&&!x.void).sort(byDate)
+ if(k!=='index'||!history.some(x=>x.window==='Corrected starting index'))return history
+ // Keep the planning snapshot intact for all other metrics and the audit trail.
+ return history.filter(x=>!(x.baseline&&x.window==='Planning baseline · period unknown'))
 }
 export const lastValue=(s,k,d)=>values(s,k,d).at(-1)?.[k]
 export const liveLesson=(s,date)=>s.lessons.find(l=>l.id===protectedNow(s,date)[0]?.lessonId)
