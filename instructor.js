@@ -1,3 +1,4 @@
+import {lookup,inventory,successor,ruleFor,snapshot,shipped} from './library.js'
 import {availableSlots,effectiveSlot} from './availability.js'
 // Instruction rules have no network or UI dependencies. Calls into the engine here
 // happen only after both modules have loaded. Slot overlays preserve the base plan.
@@ -7,8 +8,8 @@ import {record,shift,monday,ensureWeek,eligible,linked,day,validDate,sum} from '
 export const tiers=['Required','Recommended','Optional']
 export const life=['Active','Paused','Completed','Archived']
 export const visits=['Any','Development','Performance','Home','Outdoor']
-export const drillFor=(s,id)=>findDrill(id)||s.custom.find(d=>d.id===id)
-export const drillList=s=>[...s.custom.filter(d=>!d.archived),...catalog]
+export const drillFor=lookup
+export const drillList=s=>inventory(s)
 export const coachFor=(s,id)=>s.priorities.find(p=>p.id===id)
 export const referenceOK=v=>{
  if(!v)return true
@@ -59,7 +60,7 @@ export function conflictFor(s,x,d){
  return protectedNow(s,x.date).find(p=>{
   if(!scoped(p,context)||p.drillId===d.id)return false
   if(p.restrict&&(d.id==='virtual'||!['Putting','Strategy'].includes(d.skill)))return true
-  if(p.blocked?.length)return p.blocked.includes(d.id)
+  if(p.blocked?.length)return [d.id,d.origin,d.derived,successor(d.id),shipped(d.derived)?.origin].some(id=>id&&p.blocked.includes(id))
   if(protectedTime.includes(d.id))return false
   return d.skill===p.skill&&canUseClub(s,d,p.club)
  })
@@ -78,7 +79,7 @@ export function allowedAt(s,x,d){
  if(x.club&&!clubReady(s,x.club))return false
  if(x.club&&d.skill!=='Strategy'&&!canUseClub(s,d,x.club))return false
  if(x.club&&d.club&&x.club!==d.club)return false
- if(assignedTo(s,x,d))return true
+ if(assignedTo(s,x,d))return !s.library||!conflictFor(s,x,d)
  if(s.priorities.some(p=>p.drillId===d.id))return false
  return !conflictFor(s,x,d)
 }
@@ -89,8 +90,8 @@ function lessonBlock(s,d,p,minutes,reason){
  return {...d,history:undefined,drill:d.id,steps:[...new Set(lines),...(detail?[detail]:[])],
    priorityId:p?.id,lessonId:p?.lessonId,priorityRev:p?.rev,drillRev:d.rev,
    min:minutes,hits:0,tries:0,setup:club?.name||'',reason,
-   why:[reason,d.why].filter(Boolean).join(' · '),score:p?.criteria||d.score||'Successful repetitions',
-   harder:p?'Keep the assigned technique until instructor review.':'Tighten one target and test again at a new level.'}
+   why:[reason,d.why].filter(Boolean).join(' · '),score:d.mode==='notes'?'':p?.criteria||d.score||'Successful repetitions',
+   harder:p?'Keep the assigned technique until instructor review.':d.harder||'Tighten one target and test again at a new level.'}
 }
 function replacement(s,x,d,min,extra=''){
  const p=conflictFor(s,x,d)
@@ -102,6 +103,7 @@ function replacement(s,x,d,min,extra=''){
 function candidate(s,x,a){
  const d=drillFor(s,a.drill),p=coachFor(s,a.priority)
  if(!d?.custom||d.rev!==a.rev||!d.auto||!customReady(s,d)||!d.places.includes(x.place))return null
+ if(s.library&&conflictFor(s,x,d))return null
  if(a.priority?(!p||p.rev!==a.priorityRev||!assignmentFits(s,p,x,d)):!allowedAt(s,x,d))return null
  return {d,p}
 }
@@ -112,6 +114,18 @@ function donor(s,d,block){
  if(!base||base.custom||protectedTime.includes(base.id))return false
  if(base.skill===d.skill)return true
  return ['Approach','Tee'].includes(base.skill)&&['Approach','Tee'].includes(d.skill)
+}
+// Weekly limits are for automated suggestions only. Manual work still counts.
+function frequencyFull(s,x,d){
+ if(!s.library||!x.id||x.manual||x.optional||!d?.frequency)return false
+ if(!d.custom&&d.frequency===shipped(d.id)?.frequency&&!s.library.rules.some(e=>e.target===d.id&&!e.paused))return false
+ let week=monday(x.date)
+ const actual=s.sessions.filter(r=>!r.void&&monday(r.date)===week&&r.results.some(b=>b.drill===d.id))
+ if(actual.some(r=>r.slot===x.id))return false
+ if(actual.length>=d.frequency)return true
+ const earlier=availableSlots(s,s.slots.filter(y=>y.date<x.date&&monday(y.date)===week)).filter(y=>y.status==='planned'&&!linked(s,y.id).length&&
+  (y.alloc?.some(a=>a.drill===d.id)||y.blocks.some(b=>(ruleFor(s,y,b.drill)?.target||successor(b.drill))===d.id&&d.places.includes(y.place))))
+ return actual.length+earlier.length>=d.frequency
 }
 export function resolveBlocks(s,x,alloc=x.alloc||[]){
  const remaining=x.blocks.map(b=>b.min),insertions=x.blocks.map(()=>[]),warnings=[]
@@ -135,11 +149,27 @@ export function resolveBlocks(s,x,alloc=x.alloc||[]){
   insertions[indices[0]].push(lessonBlock(s,d,p,a.minutes,reason))
  }
  const blocks=x.blocks.flatMap((b,i)=>{
-  const items=insertions[i],d=drillFor(s,b.drill),min=remaining[i]
+  const items=insertions[i],min=remaining[i]
+  let d=drillFor(s,b.drill),reason=''
+  if(s.library&&min){
+   const rule=ruleFor(s,x,b.drill),target=rule&&drillFor(s,rule.target)
+   if(successor(b.drill)!==b.drill&&!x.manual&&!x.optional&&x.status==='planned'&&x.date>=s.library.since&&s.draft?.slot!==x.id&&!linked(s,x.id).length){
+    const next=drillFor(s,successor(b.drill))
+    reason='Updated protocol · '+next.name+' in place of '+d.name+'.'
+    d=next
+   }
+   if(target){
+    if(!frequencyFull(s,x,target)&&allowedAt(s,x,target)&&!conflictFor(s,x,d)&&!assignedTo(s,x,d)&&!assignedTo(s,x,target)&&d.skill===target.skill&&(target.content||String(target.rev))===rule.content&&!x.blocks.some(z=>successor(z.drill)===target.id)&&!alloc.some(a=>a.drill===target.id)&&target.min<=min){
+     reason='Approved swap · '+target.name+' replaces '+d.name+' within '+min+' min.'
+     d=target
+    }else warnings.push('Swap unavailable or edited · '+target.name+'. Review this visit.')
+   }
+  }
   if(!min)return items
+  if(frequencyFull(s,x,d))return [...items,replacement(s,x,d,min,'Weekly limit reached.')]
   if(!allowedAt(s,x,d))return [...items,replacement(s,x,d,min)]
-  if(d.custom)return [...items,lessonBlock(s,d,assignedTo(s,x,d),min,'Selected practice')]
-  return [...items,{...d,drill:d.id,min,hits:0,tries:0,setup:''}]
+  if(d.custom)return [...items,lessonBlock(s,d,assignedTo(s,x,d),min,reason||'Selected practice')]
+  return [...items,{...d,...(reason?{reason}:{}),drill:d.id,min,hits:0,tries:0,setup:''}]
  })
  // Combine adjacent identical fallback exercises without losing their explanations.
  const grouped=[]
@@ -151,7 +181,27 @@ export function resolveBlocks(s,x,alloc=x.alloc||[]){
    prev.why=prev.reason+' '+findDrill('choice').why
   }else grouped.push(b)
  }
- return {blocks:grouped,warnings,remaining}
+ if(!s.library)return {blocks:grouped,warnings,remaining}
+ const bounded=[]
+ let free=grouped.some(b=>!b.held&&b.drill==='choice')?0:10,unresolved=0
+ for(let block of grouped){
+  if(block.held){
+   warnings.push(block.reason)
+   const choice=drillFor(s,'choice')
+   const min=allowedAt(s,x,choice)?Math.min(choice.min,free,block.min):0
+   unresolved+=block.min-min
+   if(!min)continue
+   free-=min
+   block={...block,...choice,min,reason:block.reason+' Optional decision review.'}
+  }
+  const fields=snapshot(block)
+  if(block.derived&&block.derived==='flight')warnings.push('An instructor must authorize this variation before use.')
+  if(block.priorityId)fields.clubId=coachFor(s,block.priorityId)?.club||fields.clubId
+  if(x.club&&!fields.clubId&&block.skill!=='Strategy')fields.clubId=x.club
+  bounded.push({...block,...fields})
+ }
+ if(unresolved)warnings.push(unresolved+' min on hold. Review a compatible swap, approve a shorter visit or excuse it.')
+ return {blocks:bounded,warnings,remaining,unresolved}
 }
 export function draftConflict(s,d,date){
  const slot=s.slots.find(x=>x.id===d.slot)||{place:d.place,blocks:d.results,planned:d.planned}
@@ -161,6 +211,7 @@ export function draftConflict(s,d,date){
   const drill=drillFor(s,r.drill)
   if(!allowedAt(s,x,drill))return true
   let p=assignedTo(s,x,drill)
+  if(s.library&&r.content&&snapshot(drill).content!==r.content)return true
   return drill.custom&&(drill.rev!==r.drillRev||p?.id!==r.priorityId||p?.rev!==r.priorityRev)
  })
 }
@@ -185,7 +236,7 @@ export function propose(s,from,share=s.profile.share,includeOptional=false){
  const used=new Map()
  const count=(d,date)=>used.get(d.id+monday(date))||0
  const add=(d,date)=>used.set(d.id+monday(date),count(d,date)+1)
- for(const r of s.sessions.filter(x=>!x.void))for(const b of r.results)if(b.tries||b.elapsed>0||(!('elapsed' in b)&&r.complete))add({id:b.drill},r.date)
+ for(const r of s.sessions.filter(x=>!x.void))for(const b of r.results)if(b.tries||b.aTries||b.bTries||b.elapsed>0||(!('elapsed' in b)&&r.complete))add({id:b.drill},r.date)
  for(const x of projected.filter(x=>x.date>=from&&x.status==='planned'&&!linked(s,x.id).length&&!slots.includes(x))){
   for(const b of resolveBlocks(s,x).blocks)if(b.custom)add(b,x.date)
  }
@@ -197,7 +248,7 @@ export function propose(s,from,share=s.profile.share,includeOptional=false){
    if((p?.tier||d.tier)==='Optional'&&!includeOptional)continue
    if(count(d,x.date)>=d.frequency||alloc.some(a=>a.drill===d.id)||sum(alloc.map(a=>a.minutes))+d.min>limit)continue
    const trial=[...alloc,prescription(s,d,p)]
-   if(resolveBlocks(s,x,trial).warnings.length)continue
+   if(resolveBlocks(s,x,trial).warnings.some(t=>/Assignment changed|no longer fits/.test(t)))continue
    alloc.push(trial.at(-1));add(d,x.date);fit.add(p?.id||d.id)
   }
   if(JSON.stringify(x.alloc||[])!==JSON.stringify(alloc)){
@@ -206,6 +257,10 @@ export function propose(s,from,share=s.profile.share,includeOptional=false){
   }
  }
  const gaps=pool.filter(({p,d})=>(p?.tier||d.tier)==='Required'&&!fit.has(p?.id||d.id)&&(!p||p.start<=end)).map(({d})=>d.name)
+ if(s.library)for(const p of protectedNow(s,end)){
+  const d=drillFor(s,p.drillId)
+  if(p.tier==='Required'&&(!d.auto||d.archived||!clubReady(s,p.club))&&!gaps.includes(d.name))gaps.push(d.name+' · review availability or reactivate')
+ }
  return {changes,calendar,share,includeOptional,from,end,gaps}
 }
 export function applyProposal(s,proposal,selected){
@@ -218,7 +273,7 @@ export function applyProposal(s,proposal,selected){
    s.slots.push(...proposal.calendar.slots.filter(z=>monday(z.date)===w).map(z=>structuredClone(z)))
   }
   const slot=s.slots.find(y=>y.id===x.id),current=effectiveSlot(s,slot)
-  if(!slot||!schedulable(s,current,proposal.from)||slot.date!==x.date||current.planned!==x.planned||resolveBlocks(s,current,alloc).warnings.length)throw Error('Plan changed. Preview again.')
+  if(!slot||!schedulable(s,current,proposal.from)||slot.date!==x.date||current.planned!==x.planned||resolveBlocks(s,current,alloc).warnings.some(t=>/Assignment changed|no longer fits/.test(t)))throw Error('Plan changed. Preview again.')
   s.events.push(record({kind:'allocation',date:proposal.from,slot:slot.id,reason:slot.date+' · '+sum(alloc.map(a=>a.minutes))+' assigned min',before:slot.alloc||[],after:alloc}))
   slot.alloc=structuredClone(alloc)
  }
@@ -254,7 +309,7 @@ export function checkCoach(s){
  for(const d of s.custom){
   guard(d.custom===true&&!findDrill(d.id)&&d.id!=='lesson'&&named(d.name)&&named(d.why)&&Array.isArray(d.steps)&&d.steps.length&&d.steps.every(named)&&skills.includes(d.skill),'invalid custom drill')
   guard(Array.isArray(d.places)&&d.places.length&&d.places.every(v=>places.includes(v))&&known(d.club)&&['Personal','Instructor'].includes(d.source)&&tiers.includes(d.tier),'invalid requirements')
-  guard(whole(d.min,1,300)&&whole(d.reps,1,9999)&&whole(d.frequency,1,14)&&whole(d.level,1,5)&&history(d)&&typeof d.auto==='boolean'&&typeof d.archived==='boolean'&&named(d.score),'invalid drill targets or revision')
+  guard(whole(d.min,1,300)&&whole(d.reps,d.mode==='notes'?0:1,9999)&&whole(d.frequency,1,14)&&whole(d.level,1,5)&&history(d)&&typeof d.auto==='boolean'&&typeof d.archived==='boolean'&&(named(d.score)||d.mode==='notes'&&d.score===''),'invalid drill targets or revision')
  }
  for(const l of s.lessons)guard(referenceOK(l.video)&&Array.isArray(l.links||[])&&(l.links||[]).every(referenceOK)&&l.progress.every(v=>validDate(v.date)&&typeof v.text==='string'),'invalid video or progress entry')
  for(const p of s.priorities){

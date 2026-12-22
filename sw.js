@@ -1,6 +1,6 @@
 const PREFIX='rts2-2.5-'+self.registration.scope+'|'
-const CACHE=PREFIX+'05'
-const core=['./','./index.html','./app.js','./data.js','./drills.js','./instructor.js','./availability.js','./engine.js','./sources.js','./vault.js','./transfer.js','./cloud.js','./google.js','./view.js','./style.css','./app.webmanifest','./mark.svg','./icon-192.png','./icon-512.png']
+const CACHE=PREFIX+'06'
+const core=['./','./index.html','./app.js','./rescue.js','./recovery.html','./library.js','./field.js','./manage.js','./data.js','./drills.js','./instructor.js','./availability.js','./engine.js','./sources.js','./vault.js','./transfer.js','./cloud.js','./google.js','./view.js','./style.css','./app.webmanifest','./mark.svg','./icon-192.png','./icon-512.png']
 const keys=core.map(x=>new URL(x,self.registration.scope).href)
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(core.map(url=>new Request(url,{cache:'reload'}))))))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{

@@ -297,3 +297,8 @@ header, main{container-type:inline-size}
 .measure input,.clubLine input:not([type=checkbox]){font-size:16px}
 .measure>label,.measure>details{min-width:0}
 
+.drawing{background:#eff5e8;border-radius:12px;overflow:auto;margin:14px 0;padding:6px}
+.drawing svg{display:block;width:100%;min-width:460px;height:auto}
+dialog .inner, .steps p,.card,.row,.fields>*,dialog .grid>*,.fields details{min-width:0;overflow-wrap:anywhere}
+dialog .grid{align-items:start}
+dialog input[type=file]{max-width:100%;min-width:0}

@@ -153,7 +153,7 @@ export function sheetClient(id,token,request=globalThis.fetch){
 export function mergeHistory(original,local,remote){
  const base=portable(original),here=portable(local),there=portable(remote)
  const result=structuredClone(there),conflicts=new Set()
- const unit=['profile','clubs','weeks','slots','lessons','priorities','custom','exceptions','reviews','focus']
+ const unit=['schema',...(here.schema===4||there.schema===4?['library']:[]),'profile','clubs','weeks','slots','lessons','priorities','custom','exceptions','reviews','focus']
  const diff=(side,k)=>!sameValue(side[k],base[k])
  const schedule=side=>unit.some(k=>diff(side,k))
  if(schedule(here)&&schedule(there)&&unit.some(k=>!sameValue(here[k],there[k])))conflicts.add('plan or instruction')
@@ -221,6 +221,8 @@ function alignGeneratedWeek(base,local,remote){
 }
 export function nextSync(base,local,remote,review=false){
  if(!remote)return {action:'create'}
+ if(base?.schema===4&&(local.schema<4||remote.schema<4))return {action:'review',conflicts:['library format changed']}
+ if(local.schema!==remote.schema&&base&&!sameValue(portable(local),base)&&!sameValue(remote,base))return {action:'review',conflicts:['practice during upgrade']}
  if(sameValue(portable(local),remote))return {action:'same',state:remote}
  if(!base||review)return {action:'review',conflicts:[review?'local restore':'new device']}
  local=alignGeneratedWeek(base,local,remote)

@@ -1,3 +1,4 @@
+import {split,enabled,successor,lookup,snapshot} from './library.js'
 import {availableSlots,effectiveSlot} from './availability.js'
 import {resolveBlocks,protectedNow,customReady,coachState} from './instructor.js'
 import {skills,places,catalog,findDrill} from './drills.js'
@@ -46,9 +47,9 @@ export function allocate(total,weights){
  return r
 }
 export function results(s,date=day()){
- return ordered(s.sessions.filter(x=>!x.void&&x.date<=date)).flatMap(x=>x.results.map(r=>({...r,date:x.date,place:x.place,session:x.id}))).filter(r=>r.tries>0)
+ return ordered(s.sessions.filter(x=>!x.void&&x.date<=date)).flatMap(x=>x.results.flatMap(split).map(r=>({...r,date:x.date,place:x.place,session:x.id}))).filter(r=>r.tries>0)
 }
-export const testKey=r=>[r.drill,r.drillRev||0,r.priorityId||'',r.priorityRev||0,r.lessonId||'',r.place,r.setup.trim().toLowerCase(),r.level].join('|')
+export const testKey=r=>r.protocol?JSON.stringify([r.drill,r.protocol,r.arm||'',r.priorityId||'',r.priorityRev||0,r.lessonId||'',r.place,r.setup.trim().toLowerCase(),r.level,r.clubId||'',(r.conditions||'').trim().toLowerCase()]):[r.drill,r.drillRev||0,r.priorityId||'',r.priorityRev||0,r.lessonId||'',r.place,r.setup.trim().toLowerCase(),r.level].join('|')
 export function assess(s,date=day()){
  const p=s.profile,sets=new Map()
  for(const r of results(s,date)){
@@ -57,6 +58,11 @@ export function assess(s,date=day()){
   sets.get(k).push(r)
  }
  return [...sets].map(([key,list])=>{
+  if(list[0].protocol){
+   const item=series(key,list),r=list[0],d=lookup(s,r.drill)
+   item.current=!!d&&snapshot(d).protocol===r.protocol&&enabled(s,d.id)&&(!r.clubId||s.clubs.some(c=>c.id===r.clubId&&c.active))
+   return item
+  }
   const eligible=list.filter(r=>r.setup.trim()&&r.tries>=p.attempts&&r.date>=shift(date,1-p.days)&&r.drill!=='choice'&&(r.drillRev||r.drill==='lesson'||findDrill(r.drill)?.score))
   const pair=eligible.filter((x,i)=>eligible.findIndex(y=>y.date===x.date)===i).slice(0,2)
   const rates=pair.map(x=>100*x.hits/x.tries),two=pair.length===2,pass=two&&rates.every(x=>x>=p.pass),below=two&&rates.every(x=>x<p.pass)
@@ -68,10 +74,10 @@ export const ratio=(rows,a,b)=>{const v=rows.filter(x=>num(x[a])&&num(x[b])&&x[b
 export function rank(s,date=day()){
  let p=s.profile,tests=assess(s,date),start=shift(date,-119)
  let priority=skills.slice(0,4).map(skill=>{
-  let candidates=tests.filter(t=>t.skill===skill&&t.pair.length===2&&!t.list[0].lessonId).sort((a,b)=>b.pair[0].date.localeCompare(a.pair[0].date))
+  let candidates=tests.filter(t=>(!s.library||date<s.library.since||t.ready&&t.current)&&t.skill===skill&&t.pair.length===2&&!t.list[0].lessonId).sort((a,b)=>b.pair[0].date.localeCompare(a.pair[0].date))
   let a=candidates[0],pts=a?.pass?-1:a?.below?2:0
   let why=[],ids=a?a.pair.map(r=>r.session):[]
-  if(a)why.push(a.status+' · '+(a.pair[0].drillRev?'Custom test':a.pair[0].name)+' on two dates')
+  if(a)why.push(a.status+' · '+(a.pair[0].drillRev?'Custom test':a.pair[0].name)+(a.ready?' across six matched dates':' on two dates'))
   let [k,den]=({'Approach':['gir','girChances'],'Tee':['playable','drives'],'Short game':['saves','chances'],'Putting':['three',null]})[skill]
   let target=p.targets[k==='saves'?'scramble':k],recent=ordered(s.rounds.filter(r=>!r.void&&r.kind==='outdoor'&&r.date>=start&&r.date<=date&&r.comparable))
   let used=[]
@@ -112,9 +118,15 @@ export function decision(s,date){
 }
 export const focusSkill=s=>s.profile.lock==='Auto'?s.focus.skill:s.profile.lock
 export function eligible(s,d){
+ if(s.library&&d&&(!enabled(s,d.id)||successor(d.id)!==d.id))return false
  if(d?.custom)return customReady(s,d)
  if(!d)return false
  const types=s.clubs.filter(c=>c.active).map(c=>c.type)
+ if(s.library){
+  if(d.id==='tee-pair')return types.filter(t=>['Wood','Iron'].includes(t)).length>=2
+  if(d.id==='mix')return types.filter(t=>['Iron','Wedge','Wood'].includes(t)).length>=3
+  if(d.id==='strike-check')return types.includes('Iron')
+ }
  if(d.id==='pre'||d.skill==='Putting')return types.includes('Putter')
  if(d.id==='drive'||d.id==='safe')return types.filter(t=>['Wood','Iron'].includes(t)).length>=(d.id==='safe'?2:1)
  if(d.id==='virtual')return types.some(t=>t!=='Putter')
@@ -142,12 +154,25 @@ export function baseWeek(s,w){
    if(i===1){ids=['warm','map',focus==='Tee'?'drive':focus==='Short game'?'wedge':'compare','mix','virtual'];weights=[10,30,20,15,15]}
    else if(i===3){ids=['warm',focus==='Approach'?'mix':focus==='Short game'?'wedge':'drive','virtual','review'];weights=[10,15,60,5]}
    else {ids=pair.slice(1);weights=i===5?[20,20,5]:[15,15]}
+   if(s.library){
+    ids=ids.map(successor)
+    if(p.winter[i]&&s.library.rotation){
+     if(i===1){
+      const assigned=protectedNow(s,date).some(p=>['Approach','Tee'].includes(p.skill)||p.restrict)
+      ids=['warm',...(assigned?['map']:['choice','virtual']),assigned||focus==='Short game'?'wedge':'map','mix','drive','review']
+      weights=assigned?[10,25,20,15,15,5]:[10,10,15,20,15,15,5]
+     }else if(i===3){ids=['warm','mix','virtual','review'];weights=[10,15,60,5]}
+     else if(i===4){ids=['aim-rebuild','small','pressure'];weights=[10,8,12]}
+     else{ids=['line','cup','review'];weights=[12,13,5]}
+    }
+   }
    let times=allocate(mins,weights)
    out.push(planSlot(date,pair[0],i===1||i===3?'TrackMan':'Home',ids.map((id,j)=>[id,times[j]])))
   }else if(summer[i]&&p.budget){
    let isRange=summer.slice(0,i).filter(Boolean).length%2===0
    // Spend each weekly skill budget exactly once, even when a visit has two locations.
    let weights=[30,30,20,10],ids=[season==='Transition'?'lag':season==='Pressure'?'clock':'read','mix',season==='Pressure'?'scramble':'chip','drive']
+   if(s.library)ids=ids.map(successor)
    let idx=['Putting','Approach','Short game','Tee'].indexOf(focus)
    if(p.lock!=='Auto'){
     let take=idx===0?1:0;weights[take]-=9;weights[idx]+=9
@@ -171,6 +196,7 @@ export function baseWeek(s,w){
    }
   }
  }
+ if(s.library?.rotation)rotateOutdoor(out,w,p,focus,s.focus)
  return out
 }
 export function linked(s,id){
@@ -193,7 +219,7 @@ export function ensureWeek(s,date){
 }
 export function rebuild(s,from){
  const previous=s.slots
- s.slots=s.slots.filter(x=>x.date<from||x.manual||linked(s,x.id).length||s.draft?.slot===x.id)
+ s.slots=s.slots.filter(x=>x.date<from||x.manual||s.library&&(x.status!=='planned'||x.alloc?.length||s.priorities.some(p=>p.slot===x.id))||linked(s,x.id).length||s.draft?.slot===x.id)
  for(let w of s.weeks)for(let x of baseWeek(s,w)){
   if(x.date>=from&&!s.events.some(e=>e.kind==='move'&&e.from===x.date&&(e.place||e.old?.place)===x.place)&&!s.slots.some(z=>z.date===x.date&&!z.substituteFor&&(!z.summer||z.place===x.place ))){
    const prior=previous.find(z=>z.date===x.date&&z.place===x.place&&!z.manual)
@@ -258,6 +284,12 @@ export function report(s,w,t=day()){
   }
  }
  for(let test of assess(s,cut)){
+  if(test.list[0].protocol){
+   const r=test.list[0]
+   if(inWeek(r.date,w))changes.push((r.lessonId?'Instructor test':r.drillRev?'Custom test':r.name)+' · '+r.hits+'/'+r.tries+' · '+test.summary+' · '+test.status)
+   continue
+  }
+  if(s.library&&cut>=s.library.since)continue
   let [n,b]=test.pair
   if(n&&inWeek(n.date,w))changes.push((n.lessonId?'Instructor test':n.drillRev?'Custom test':n.name)+' · '+n.hits+'/'+n.tries+(b?' vs '+b.hits+'/'+b.tries+' · '+(test.rates[0]===test.rates[1]?'unchanged':test.rates[0]>test.rates[1]?'improved':'regressed'):'')+' · '+test.status)
  }
@@ -266,9 +298,9 @@ export function report(s,w,t=day()){
   const rounds=s.rounds.filter(r=>!r.void&&r.kind==='outdoor'&&r.holes===holes&&r.date<=cut&&num(r.score)),cur=rounds.filter(r=>inWeek(r.date,w)),prior=rounds.filter(r=>inWeek(r.date,shift(w,-7)))
   if(cur.length)text.push(holes+' holes · mean '+fmt(mean(cur.map(r=>r.score)))+' over '+cur.length+(cur.length===1?' round. Prior week ':' rounds. Prior week ')+fmt(mean(prior.map(r=>r.score))))
  }
- let transferable=assess(s,cut).filter(a=>!a.list[0].lessonId&&a.pass&&inWeek(a.pair[0].date,w))
- if(transferable.length)text.push('Next test · vary the target after your two passes, then compare against the next outdoor sample.')
- else if(a.minutes)text.push('Next test · repeat one scored task with the same setup on a second day before advancing.')
+ let transferable=assess(s,cut).filter(a=>(!s.library||cut<s.library.since||a.current)&&!a.list[0].lessonId&&a.pass&&inWeek(a.pair[0].date,w))
+ if(transferable.length)text.push(s.library&&cut>=s.library.since?'Next test · vary one condition once, then return to the reference setup.':'Next test · vary the target after your two passes, then compare against the next outdoor sample.')
+ else if(a.minutes)text.push(s.library&&cut>=s.library.since?'Next test · repeat a reference set on a separate date. Compare two groups of three.':'Next test · repeat one scored task with the same setup on a second day before advancing.')
  text.push('Snapshot periods may overlap. Skill scores do not establish scoring transfer.','', 'Next focus')
  const lesson=liveLesson(s,cut)
  text.push('Planned priority · '+focusSkill(s))
@@ -290,3 +322,44 @@ export function report(s,w,t=day()){
  text.push(...slots.filter(x=>x.status!=='excused').sort(byDate).map(x=>x.date+' · '+x.place+' · '+x.planned+' min'+(x.optional?' optional':'')))
  return text.join('\n')
 }
+
+// First declared reference per date. A second set cannot replace a bad first set.
+function series(key,list){
+ const r=list[0],days=new Map()
+ for(const x of [...list].reverse())if(x.role==='reference'&&!days.has(x.date))days.set(x.date,x)
+ const scored=[...days.values()].filter(x=>x.setup.trim()&&x.tries===x.reps&&x.pairedFull!==false&&!/\[[^\]]*\]/.test(x.setup))
+ const last=scored.slice(-6),pair=last.slice(-2).reverse(),rates=pair.map(x=>100*x.hits/x.tries)
+ const med=xs=>median(xs.map(x=>x.hits)),a=last.slice(0,3),b=last.slice(3)
+ const earlier=med(a),later=med(b),severe=last.every(x=>num(x.severe))
+ const watch=r.drill==='drive'||last.some(x=>num(x.severe))
+ const safe=!watch||severe&&sum(b.map(x=>x.severe))<=sum(a.map(x=>x.severe))
+ const review=r.lessonId||r.priorityId||['flight','strike-check','choice','tee-pair','compare'].includes(r.drill)||r.mode!=='hits'
+ const ready=last.length===6&&!review
+ const pass=ready&&later>earlier&&safe,below=ready&&later<earlier
+ const status=r.lessonId?'Instructor review':r.mode==='checks'?'Decision notes':!last.length?'Practice only':last.length<6?'Reference '+last.length+'/6':review?'Compare only':pass?'Vary once':below?'Review difficulty':!safe?'Check severe misses':'Hold setup'
+ let summary=scored.length+' matched dates · '+r.reps+' attempts per set'
+ if(last.length===6)summary+=' · daily median '+earlier+' → '+later+' of '+r.reps+(watch?(severe?' · severe '+sum(a.map(x=>x.severe))+' → '+sum(b.map(x=>x.severe)):' · severe count incomplete'):'')
+ return {key,list,skill:r.skill,pair,rates,status,summary,ready,pass,below,scored}
+}
+function rotateOutdoor(out,w,p,focus,auto){
+ const odd=Math.floor(Date.parse(w)/604800000)%2
+ for(const x of out.filter(x=>x.summer)){
+  const n=x.planned
+  if(n<20)continue
+  const range=x.place==='Range'
+  const recipe=range?n<=30?[['warm',5],['mix',15],['drive',10]]:n>=60?[['warm',10],['mix',15],['drive',15],['wedge',20],['review',5]]:[['warm',10],['mix',15],['drive',15]]:
+    n<=35?(odd?[['scramble',20],['clock',10]]:[['lag',15],['chip',15]]):
+    odd?[['read-window',20],['chip',15],['clock',15]]:[['lag',15],['clock',15],['scramble',20]]
+  const times=allocate(n,recipe.map(z=>z[1]))
+  const target=recipe.findIndex(([id])=>!['warm','review'].includes(id)&&(findDrill(id)?.skill||'Putting')===focus)
+  if(target>=0&&(auto.adapted||p.lock!=='Auto')){
+   const donor=recipe.findIndex(([id],i)=>i!==target&&!['warm','review'].includes(id)&&times[i]>5)
+   if(donor>=0){
+    const extra=Math.min(times[donor]-5,Math.floor(n*(auto.limit===5?.05:.1)))
+    times[target]+=extra;times[donor]-=extra
+   }
+  }
+  x.blocks=recipe.map(([drill],i)=>({drill,min:times[i]})).filter(b=>b.min)
+ }
+}
+

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Road to Scratch · Recovery</title><link rel="stylesheet" href="./style.css">
+</head><body><main id="main">
+<h1>Read-only recovery</h1>
+<section class="card">
+<h2>Protect this device</h2>
+<p>Close the training app on this device first. This page reads local copies only. It cannot change a score, contact Google or replace a workbook.</p>
+<p id="status" role="status">Checking this browser…</p>
+<form class="fields" id="rescue" hidden>
+<label class="full">Saved copy<select name="copy"></select></label>
+<label>New backup passphrase<input type="password" name="phrase" required minlength="12" autocomplete="new-password"></label>
+<label>Repeat passphrase<input type="password" name="repeat" required minlength="12" autocomplete="new-password"></label>
+<p class="full">Keep the new passphrase separately. This protects the download only. There is no password reset.</p>
+<button class="primary full">Save encrypted copy</button>
+</form></section>
+<section class="card">
+<h2>Verify a file</h2>
+<p>Check a backup without restoring it. Compare its record IDs with the local copy to spot missing or changed work. The app never merges files here.</p>
+<form id="verify" class="fields"><label class="full">Full backup<input type="file" name="file" required accept=".json"></label>
+<label class="full">Backup passphrase, if encrypted<input type="password" name="pass" autocomplete="off"></label><button class="primary full">Check without restoring</button></form>
+<div id="comparison" aria-live="polite"></div></section>
+</main><script type="module" src="./rescue.js"></script></body></html>

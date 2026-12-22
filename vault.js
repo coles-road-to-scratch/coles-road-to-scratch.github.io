@@ -48,6 +48,7 @@ export function writeVault(state,checkpoint=false,draftOnly=false,syncUpdate=und
   }
   function stage(current){
    if((h.result?.version??current?.version??0)!==version){conflict=true;tx.abort();return}
+   if(current?.state?.schema===3&&state.schema===4)tree.put(merged(current,h.result),'before27')
    if(checkpoint&&current)tree.put(merged(current,h.result),'previous')
    if(!draftOnly)tree.put({version:version+1,state},'current')
    tree.put({version:version+1,draft:state.draft},'head')
@@ -64,7 +65,7 @@ export function writeVault(state,checkpoint=false,draftOnly=false,syncUpdate=und
    }
   }
   h.onsuccess=()=>{
-   if(checkpoint||!h.result){
+   if(checkpoint||!h.result||state.schema===4&&!draftOnly){
     let r=tree.get('current')
     r.onsuccess=()=>update(r.result)
    }else update(null)
