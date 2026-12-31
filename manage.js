@@ -1,3 +1,4 @@
+import {setPreference,preference,optOutOnly} from './selection.js'
 import {skills,places} from './drills.js'
 import {field as cards,drawings,evidence} from './field.js'
 import {activate,inventory,lookup,activeDef,shipped,successor,retired,toggle,enabled,reviseCard,sameMeasure,trace,addRule,parsePack,inspect,importRow,importKey,exportPack,scoreLine,body} from './library.js'
@@ -38,7 +39,7 @@ function projected(s,date,rotation=s.library.rotation){
 function visits(n,date){
  return availableSlots(n).filter(x=>x.date>=date&&x.date<=shift(date,13)).sort((a,b)=>a.date.localeCompare(b.date))
 }
-const frozen=(s,x)=>x.manual||x.optional||x.status!=='planned'||x.alloc?.length||s.draft?.slot===x.id||linked(s,x.id).length||s.priorities.some(p=>p.slot===x.id)
+const frozen=(s,x)=>x.blocks.some(b=>b.pick?.coach)||x.manual||x.optional||x.status!=='planned'||x.alloc?.length||s.draft?.slot===x.id||linked(s,x.id).length||s.priorities.some(p=>p.slot===x.id)
 function detail(s,x){
  const a=resolveBlocks(s,x)
  return a.blocks.map(b=>b.name+' '+b.min+'m '+(b.protocol||'')).join(' / ')+(a.warnings.length?' · '+a.warnings.join(' '):'')
@@ -61,7 +62,7 @@ export async function manage(key,id,ctx){
  if(key==='activate'){
   return show('Activate the 2.7 library',hint('First update every device and finish any open session. Older apps cannot read the new library. Enable once on your primary device. Other devices should receive it through sync.')+
    sub('This keeps '+s.sessions.length+' sessions, '+s.custom.length+' custom drills and your calendar. New scores start separate comparisons. Review three replaced tasks and the optional rotation under Manage.')+
-   tick('safe','I saved a separate verified backup and all devices are on 2.7 with the same latest history, or this is a disposable local trial.'),
+   tick('safe','I saved a separate verified backup and all devices are on 2.8 with the same latest history, or this is a disposable local trial.'),
    f=>{must(f.safe,'Confirm your recovery point first.');must(canUpgrade(),'Finish sync and resolve any comparison before activating.');return change(n=>activate(n,date),'Library enabled. Check sync before using another device.')},'Enable library')
  }
  must(l,'Enable the 2.7 library first.')
@@ -75,7 +76,7 @@ export async function manage(key,id,ctx){
    const next=up.find(x=>x.status==='planned'&&!linked(cal,x.id).length&&resolveBlocks(cal,x).blocks.some(b=>b.drill===v.id))
    return [v.skill,owner(v)?'Lesson / instructor':'',enabled(s,v.id)?'':'Inactive',history+' logged',next?'Next '+next.date:'No visit in 14 days',v.custom?'v'+v.rev:v.content.slice(0,12)].filter(Boolean).join(' · ')
   }
-  return show('Manage drills',bar(btn('Plan rotation','rotate')+btn('Plan swaps','rules')+button('Instructor balance','propose')+button('New drill','custom')+btn('Import','import')+btn('Export','export')+btn('Change log','journal')+btn('2.6 archive','archive'))+spacer+hint('The planner chooses active drills. Edit only when you want a different task. Use Plan swaps for future visits. Completed work stays in History.')+spacer+
+  return show('Manage drills',bar(button('Adaptive selection','planner')+btn('Plan rotation','rotate')+btn('Plan swaps','rules')+button('Instructor balance','propose')+button('New drill','custom')+btn('Import','import')+btn('Export','export')+btn('Change log','journal')+btn('2.6 archive','archive'))+spacer+hint('The planner chooses active drills. Edit only when you want a different task. Use Plan swaps for future visits. Completed work stays in History.')+spacer+
    bar(join(filters.map(k=>btn(k,'home',k,k===filter?'primary':'text'))))+join(rows.map(v=>row(v.name,uses(v),btn('Manage',v.custom?'custom':'item',v.id))))+(!rows.length?sub('No items here.'):''))
  }
  if(key==='custom')return show(d.name,bar(button('Open & edit','drill',id)+btn('Replace in plans','swap',id)+btn('Back','home'))+sub(caption(d))+join([...d.history].reverse().map(h=>details(h.reason+' · v'+h.before.rev,print(h.before)+btn('Restore as new version','restoreCustom',id+'|'+h.before.rev)))))
@@ -123,7 +124,7 @@ export async function manage(key,id,ctx){
  if(key==='rotate'){
   const next=!l.rotation,future=projected(s,date,next)
   const candidates=up.map(x=>{
-   if(frozen(cal,x)||x.constraint)return null
+   if(l.planner?.enabled||frozen(cal,x)||x.constraint)return null
    const y=baseWeek(future,monday(x.date)).find(y=>y.date===x.date&&y.place===x.place)
    if(!y||y.planned!==x.planned)return null
    const after={...x,blocks:y.blocks}
@@ -142,7 +143,7 @@ export async function manage(key,id,ctx){
      const slot=n.slots.find(y=>y.id===x.id)
      must(slot&&!frozen(n,slot),'Visit changed. Preview again.')
      n.events.push(record({kind:'rotation',date,slot:x.id,before:slot.blocks,after:after.blocks,reason:'Approved rotation'}))
-     slot.blocks=after.blocks
+     delete slot.selection;slot.blocks=after.blocks
     })
     trace(n,'Rotation','Schedule',next?'Audited':'Original allocation')
    }),next?'Use audited rotation':'Use original allocation')
@@ -199,7 +200,7 @@ export async function manage(key,id,ctx){
   },'Review contents')
  }
  if(key==='import'){
-  return show('Import drill library',hint('Use a drill library JSON file. A full backup goes in Log → Data. Imported copies start with planning off.')+'<input type="file" name="pack" required accept=".json,application/json">',async f=>{
+  return show('Import drill library',hint('Use a drill library JSON file. A full backup goes in Log → Data. Imported copies default to manual only. Enable only the ones you want considered.')+'<input type="file" name="pack" required accept=".json,application/json">',async f=>{
    must(f.pack.size<=1048576,'File exceeds 1 MiB.')
    const p=parsePack(await f.pack.text()),seen=new Set(),rows=[]
    for(const c of p.cards){
@@ -212,9 +213,19 @@ export async function manage(key,id,ctx){
     rows.push({c,t})
    }
    show('Review drill import',hint('Only selected rows will be saved. A separate copy has no assignment or score history. Adopting a successor starts a new comparison.')+
-    join(rows.map(({c,t},i)=>'<div class="full">'+sub(c.id+' · '+t.reason)+(t.ok?details(c.body.name,print(c.body)+sub('Club · '+(c.body.clubName||'Any'))+sub(c.body.references.join(' '))+sub(c.body.log)+sub(c.body.interpret)+sub(c.body.course)+sub(c.body.mistake))+select('v'+i,'Action',[['','Skip'],['copy','Create personal copy'],...(t.adopt?[['adopt','Adopt successor']]:[]) ]):'')+'</div>')),v=>change(n=>{
+    join(rows.map(({c,t},i)=>'<div class="full">'+sub(c.id+' · '+t.reason)+(t.ok?details(c.body.name,print(c.body)+sub('Club · '+(c.body.clubName||'Any'))+sub(c.body.references.join(' '))+sub(c.body.log)+sub(c.body.interpret)+sub(c.body.course)+sub(c.body.mistake))+select('v'+i,'Action',[['','Skip'],['copy','Create personal copy'],...(t.adopt?[['adopt','Adopt successor']]:[]) ])+(l.planner&&!['pre','post','flight'].includes(c.id)?tick('enable'+i,'Consider this personal drill automatically',false):''):'')+'</div>')),v=>change(n=>{
      let count=0
-     rows.forEach(({t,c},i)=>{if(t.ok&&v['v'+i]&&importRow(n,c,t.key,v['v'+i]==='adopt'))count++})
+     rows.forEach(({t,c},i)=>{
+      if(!t.ok||!v['v'+i])return
+      const adopt=v['v'+i]==='adopt'
+      if(adopt&&!lookup(n,c.id)?.custom&&v['enable'+i])throw Error('Built-in revisions keep your existing preference. Clear automatic consideration or create a personal copy.')
+      if(!importRow(n,c,t.key,adopt))return
+      count++
+      if(l.planner&&(!adopt||lookup(n,c.id)?.custom)){
+       const x=lookup(n,n.library.imports.at(-1).id)
+       setPreference(n,x.id,v['enable'+i]?'Eligible':'Manual only',x.frequency,true)
+      }
+     })
      must(count,'No new cards selected.')
     },'Selected drills saved'),'Save selected')
   },'Preview library')

@@ -74,6 +74,18 @@ export function exceptionDates(r){
 }
 function resize(x,n){
  if(x.planned===n)return x
+ if(x.selection){
+  // Do not scale a prescription or convert a cap into extra drill time.
+  let left=n
+  const blocks=[]
+  for(const b of x.blocks){
+   if(b.reserve||!left)continue
+   if(b.min<=left){blocks.push(b);left-=b.min}
+   else if(b.drill==='virtual'){blocks.push({...b,min:left});left=0}
+  }
+  if(left)blocks.push({drill:'choice',reserve:true,min:left,reason:'No full block fits the changed availability.'})
+  return {...x,baseMinutes:x.planned,planned:n,blocks}
+ }
  const times=allocate(n,x.blocks.map(b=>b.min))
  return {...x,baseMinutes:x.planned,planned:n,blocks:x.blocks.map((b,i)=>({...b,min:times[i]})).filter(b=>b.min)}
 }
@@ -123,6 +135,8 @@ export function availableSlots(s,raw=s.slots){
  }
  return raw.map(x=>{
   const y=output.get(x.id)
+  if(x.selection&&y.status==='planned'&&y.planned&&y.blocks.every(b=>b.reserve)&&!s.sessions.some(a=>!a.void&&a.slot===x.id)&&s.draft?.slot!==x.id)
+   return {...y,status:'excused',reason:'No compatible full drill. Review the plan or keep this time excused.'}
   return !y.optional&&x.blocks?.length&&x.blocks.every(b=>['pre','post'].includes(b.drill))?{...y,optional:true}:y
  })
 }

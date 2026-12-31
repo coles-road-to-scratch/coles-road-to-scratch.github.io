@@ -26,7 +26,7 @@ export function inventory(s,all=false){
  return all?list:list.filter(d=>enabled(s,d.id))
 }
 export function activate(s,asOf){
- if(s.schema===4)return
+ if(s.schema>=4)return
  requireThat(s.schema===3&&!s.library&&!s.draft&&date(asOf),'Finish the saved session before activating.')
  requireThat(!s.custom.some(d=>shipped(d.id)),'A custom ID collides. Keep your original export for review.')
  s.library={format:1,since:asOf,edits:[],off:[],rules:[],journal:[],imports:[],rotation:false}
@@ -147,7 +147,7 @@ export function exportPack(s,ids){
   const edit=s.library.edits.findLast(e=>e.id===id)
   return {id,revision:d.content||id+'.'+d.rev,parent:edit?.parent||d.history?.at(-1)?.before?.content||(d.rev>1?id+'.'+(d.rev-1):''),protocol:d.protocol||id+'.'+d.rev,origin:d.custom?'Personal':'Built-in',body:body(s,d)}
  })
- return {format:'rts-drill-library',version:1,source:'2.7',exportId:uuid(),at:now(),cards}
+ return {format:'rts-drill-library',version:1,source:'2.8',exportId:uuid(),at:now(),cards}
 }
 export function parsePack(str){
  requireThat(typeof str==='string'&&new TextEncoder().encode(str).length<=1048576,'Select a library under 1 MiB.')

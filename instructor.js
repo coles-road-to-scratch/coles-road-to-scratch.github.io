@@ -111,24 +111,30 @@ function candidate(s,x,a){
 // reflection, manually scheduled drills, putting or short game for a swing task.
 function donor(s,d,block){
  const base=drillFor(s,block.drill)
- if(!base||base.custom||protectedTime.includes(base.id))return false
+ if(block.reserve||block.pick?.coach||!base||base.custom||protectedTime.includes(base.id))return false
  if(base.skill===d.skill)return true
  return ['Approach','Tee'].includes(base.skill)&&['Approach','Tee'].includes(d.skill)
+}
+// A skipped or untouched block has no practice to count. Join new segments
+// for the same block, retaining the original test for all legacy records.
+function countsForFrequency(r,b){
+ return b.blockState?['done','partial'].includes(b.blockState):!!(b.tries||b.aTries||b.bTries||b.elapsed>0||(!('elapsed' in b)&&r.complete))
 }
 // Weekly limits are for automated suggestions only. Manual work still counts.
 function frequencyFull(s,x,d){
  if(!s.library||!x.id||x.manual||x.optional||!d?.frequency)return false
  if(!d.custom&&d.frequency===shipped(d.id)?.frequency&&!s.library.rules.some(e=>e.target===d.id&&!e.paused))return false
  let week=monday(x.date)
- const actual=s.sessions.filter(r=>!r.void&&monday(r.date)===week&&r.results.some(b=>b.drill===d.id))
+ const actual=s.sessions.filter(r=>!r.void&&monday(r.date)===week&&r.results.some(b=>b.drill===d.id&&(!b.blockState||countsForFrequency(r,b))))
+ const visits=new Set(actual.map(a=>a.slot&&a.results.some(b=>b.blockState)?a.slot:a.id)).size
  if(actual.some(r=>r.slot===x.id))return false
- if(actual.length>=d.frequency)return true
+ if(visits>=d.frequency)return true
  const earlier=availableSlots(s,s.slots.filter(y=>y.date<x.date&&monday(y.date)===week)).filter(y=>y.status==='planned'&&!linked(s,y.id).length&&
   (y.alloc?.some(a=>a.drill===d.id)||y.blocks.some(b=>(ruleFor(s,y,b.drill)?.target||successor(b.drill))===d.id&&d.places.includes(y.place))))
- return actual.length+earlier.length>=d.frequency
+ return visits+earlier.length>=d.frequency
 }
 export function resolveBlocks(s,x,alloc=x.alloc||[]){
- const remaining=x.blocks.map(b=>b.min),insertions=x.blocks.map(()=>[]),warnings=[]
+ const remaining=x.blocks.map(b=>b.min),insertions=x.blocks.map(()=>[]),warnings=[...(x.selection?.warnings||[])]
  for(const a of alloc){
   const pick=candidate(s,x,a)
   if(!pick){warnings.push('Assignment changed or unavailable. Review the plan again.');continue}
@@ -150,7 +156,13 @@ export function resolveBlocks(s,x,alloc=x.alloc||[]){
  }
  const blocks=x.blocks.flatMap((b,i)=>{
   const items=insertions[i],min=remaining[i]
-  let d=drillFor(s,b.drill),reason=''
+  let d=drillFor(s,b.drill),reason=b.pick?.reason||''
+  if(b.reserve)return [...items,{...replacement(s,x,d,min),reason:b.reason||'Unassigned time.'}]
+  if(b.pick&&min){
+   const owner=assignedTo(s,x,d)
+   if(snapshot(d).protocol!==b.pick.protocol||b.pick.coach!==owner?.id||owner&&b.pick.rev!==owner.rev||s.library?.planner?.prefs.some(v=>v.id===b.drill&&!v.equipped))
+    return [...items,replacement(s,x,d,min,'Saved drill, equipment or assignment changed. Review the visit.')]
+  }
   if(s.library&&min){
    const rule=ruleFor(s,x,b.drill),target=rule&&drillFor(s,rule.target)
    if(successor(b.drill)!==b.drill&&!x.manual&&!x.optional&&x.status==='planned'&&x.date>=s.library.since&&s.draft?.slot!==x.id&&!linked(s,x.id).length){
@@ -159,14 +171,14 @@ export function resolveBlocks(s,x,alloc=x.alloc||[]){
     d=next
    }
    if(target){
-    if(!frequencyFull(s,x,target)&&allowedAt(s,x,target)&&!conflictFor(s,x,d)&&!assignedTo(s,x,d)&&!assignedTo(s,x,target)&&d.skill===target.skill&&(target.content||String(target.rev))===rule.content&&!x.blocks.some(z=>successor(z.drill)===target.id)&&!alloc.some(a=>a.drill===target.id)&&target.min<=min){
+    if(!s.library.planner?.prefs.some(p=>p.id===target.id&&(!p.equipped||p.mode==='Manual only'))&&!frequencyFull(s,x,target)&&allowedAt(s,x,target)&&!conflictFor(s,x,d)&&!assignedTo(s,x,d)&&!assignedTo(s,x,target)&&d.skill===target.skill&&(target.content||String(target.rev))===rule.content&&!x.blocks.some(z=>successor(z.drill)===target.id)&&!alloc.some(a=>a.drill===target.id)&&target.min<=min){
      reason='Approved swap · '+target.name+' replaces '+d.name+' within '+min+' min.'
      d=target
     }else warnings.push('Swap unavailable or edited · '+target.name+'. Review this visit.')
    }
   }
   if(!min)return items
-  if(frequencyFull(s,x,d))return [...items,replacement(s,x,d,min,'Weekly limit reached.')]
+  if(!b.pick&&frequencyFull(s,x,d))return [...items,replacement(s,x,d,min,'Weekly limit reached.')]
   if(!allowedAt(s,x,d))return [...items,replacement(s,x,d,min)]
   if(d.custom)return [...items,lessonBlock(s,d,assignedTo(s,x,d),min,reason||'Selected practice')]
   return [...items,{...d,...(reason?{reason}:{}),drill:d.id,min,hits:0,tries:0,setup:''}]
@@ -188,7 +200,7 @@ export function resolveBlocks(s,x,alloc=x.alloc||[]){
   if(block.held){
    warnings.push(block.reason)
    const choice=drillFor(s,'choice')
-   const min=allowedAt(s,x,choice)?Math.min(choice.min,free,block.min):0
+   const min=!x.selection&&allowedAt(s,x,choice)?Math.min(choice.min,free,block.min):0
    unresolved+=block.min-min
    if(!min)continue
    free-=min
@@ -219,7 +231,7 @@ export function prescription(s,d,p){
  return {drill:d.id,rev:d.rev,priority:p?.id||'',priorityRev:p?.rev||0,minutes:d.min}
 }
 function schedulable(s,x,from){
- return x.date>=from&&!x.manual&&!x.optional&&x.status==='planned'&&s.draft?.slot!==x.id&&!linked(s,x.id).length
+ return x.date>=from&&!x.blocks.some(b=>b.pick?.coach)&&!x.manual&&!x.optional&&x.status==='planned'&&s.draft?.slot!==x.id&&!linked(s,x.id).length
 }
 export function propose(s,from,share=s.profile.share,includeOptional=false){
  // A preview materializes future weeks in a detached calendar only.
@@ -229,24 +241,30 @@ export function propose(s,from,share=s.profile.share,includeOptional=false){
  ensureWeek(calendar,end)
  const projected=availableSlots(calendar)
  const slots=projected.filter(x=>schedulable(s,x,from)&&x.date<=end).sort((a,b)=>a.date.localeCompare(b.date))
- let pool=s.custom.filter(d=>d.auto&&!d.archived).flatMap(d=>{
+ let pool=s.custom.filter(d=>d.auto&&!d.archived&&!s.library?.planner?.prefs.some(v=>v.id===d.id&&(!v.equipped||v.mode==='Manual only'))).flatMap(d=>{
   const owners=s.priorities.filter(p=>p.drillId===d.id)
   return owners.length?owners.filter(p=>p.state==='Active').map(p=>({p,d})):[{d}]
  }).sort((a,b)=>tiers.indexOf(a.p?.tier||a.d.tier)-tiers.indexOf(b.p?.tier||b.d.tier))
  const used=new Map()
  const count=(d,date)=>used.get(d.id+monday(date))||0
  const add=(d,date)=>used.set(d.id+monday(date),count(d,date)+1)
- for(const r of s.sessions.filter(x=>!x.void))for(const b of r.results)if(b.tries||b.aTries||b.bTries||b.elapsed>0||(!('elapsed' in b)&&r.complete))add({id:b.drill},r.date)
+ const counted=new Set()
+ for(const r of s.sessions.filter(x=>!x.void))for(const b of r.results)if(countsForFrequency(r,b)){
+  const k=[r.slot,r.date,b.drill,b.blockIndex].join('|')
+  if(b.blockState&&r.slot){if(counted.has(k))continue;counted.add(k)}
+  add({id:b.drill},r.date)
+ }
  for(const x of projected.filter(x=>x.date>=from&&x.status==='planned'&&!linked(s,x.id).length&&!slots.includes(x))){
   for(const b of resolveBlocks(s,x).blocks)if(b.custom)add(b,x.date)
  }
+ for(const x of slots)for(const b of x.blocks)if(b.pick&&drillFor(s,b.drill)?.custom)add({id:b.drill},x.date)
  const changes=[],fit=new Set()
  for(const x of slots){
   const alloc=[],limit=Math.floor(x.planned*share/100)
   const options=pool.slice().sort((a,b)=>tiers.indexOf(a.p?.tier||a.d.tier)-tiers.indexOf(b.p?.tier||b.d.tier)||count(a.d,x.date)-count(b.d,x.date))
   for(const {p,d} of options){
    if((p?.tier||d.tier)==='Optional'&&!includeOptional)continue
-   if(count(d,x.date)>=d.frequency||alloc.some(a=>a.drill===d.id)||sum(alloc.map(a=>a.minutes))+d.min>limit)continue
+   if(x.blocks.some(b=>b.pick&&b.drill===d.id)||count(d,x.date)>=(p?d.frequency:Math.min(d.frequency,s.library?.planner?.prefs.find(v=>v.id===d.id)?.frequency||d.frequency))||alloc.some(a=>a.drill===d.id)||sum(alloc.map(a=>a.minutes))+d.min>limit)continue
    const trial=[...alloc,prescription(s,d,p)]
    if(resolveBlocks(s,x,trial).warnings.some(t=>/Assignment changed|no longer fits/.test(t)))continue
    alloc.push(trial.at(-1));add(d,x.date);fit.add(p?.id||d.id)

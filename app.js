@@ -1,5 +1,7 @@
+import {activatePlanner,preference,planModes,optOutOnly,setPreference,selectionGaps,reviewable,previewVisit,approveVisit} from './selection.js'
+import {todayModel,blockLabel,hasAttempts,reviewOutcome,pendingPart,freshBlock} from './progress.js'
 import {manage,libraryButton,guideCard} from './manage.js'
-import {inventory,retired,shipped,snapshot as scoreSnapshot,describe,scoreLine,split,sameMeasure} from './library.js'
+import {enabled,trace,inventory,retired,shipped,snapshot as scoreSnapshot,describe,scoreLine,split,sameMeasure} from './library.js'
 import {outdoorOption,approveOutdoor,reasons,modes,weekdayNumber,checkException,reviseException,occurs,availabilityOn,exceptionDates,availableSlots,effectiveSlot,previewImpact,practiceWindow,checkBooking,moveIssue,suggestMove,approveMove,homeOption,approveHome,replacementVisit,approveReplacement} from './availability.js'
 import {tiers,life,visits,drillFor,drillList,coachFor,referenceOK,revision,visitType,coachState,protectedNow,scoped,clubReady,conflictFor,assignmentFits,assignedTo,allowedAt,resolveBlocks,draftConflict,propose,applyProposal} from './instructor.js'
 import {skills,places,catalog,findDrill} from './drills.js'
@@ -81,7 +83,7 @@ function go(t,sec=''){
 }
 
 function header(){
- $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.7</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
+ $('#header').innerHTML=`<div class="bar"><div class="brand">${brand}Road to Scratch<small>2.8.1</small></div><nav class="nav" aria-label="Main">${join(tabs.map(t=>`<button data-a="nav" data-id="${t}" class="${t===tab?'on':''}" ${t===tab?'aria-current="page"':''}>${icon(t)}${t}</button>`))}</nav><div class="action"><button class="add" data-a="add" aria-label="Quick log">${icon('add')}<span>Quick log</span></button>${ib('settings','Settings','settings')}</div></div>`
 }
 function footer(){
  paintCloud()
@@ -117,22 +119,24 @@ function weeklyCard(){
 }
 
 function todayPage(){
- let p=s.profile,l=liveLesson(s,date),slots=weekSlots(monday(date)),pendingSlots=slots.filter(x=>x.date>=date&&!['done','excused','missed'].includes(status(s,x))),x=pendingSlots.find(r=>r.date===date),draft=s.draft
- let limits=availabilityOn(s,date),season=phase(p,date),current=lastValue(s,'index'),name=draft?.title||x?.title||(limits.off?'Planned day off':'')||(slots.some(z=>z.date===date&&status(s,z)==='done')?'Practice complete':'Recovery day')
+ let p=s.profile,l=liveLesson(s,date),slots=weekSlots(monday(date)),pendingSlots=slots.filter(x=>x.date>=date&&!['done','excused','missed'].includes(status(s,x))),x=pendingSlots.find(r=>r.date===date&&!r.optional)||pendingSlots.find(r=>r.date===date),draft=s.draft
+ const daily=todayModel(s,date,slots),remaining=x&&pendingPart(linked(s,x.id))
+ const finished=daily.visits.length>0&&daily.complete===daily.visits.length,latestPart=daily.visits.flatMap(v=>v.parts).filter(a=>a.complete).at(-1)
+ let limits=availabilityOn(s,date),season=phase(p,date),current=lastValue(s,'index'),name=draft?.title||(finished?'Practice complete':'')||x?.title||(limits.off?'Planned day off':'')||(daily.excused.length?'Excused':'Recovery day')
  let assigned=focusSkill(s),top=rank(s,date).find(x=>x.skill===assigned),blocks=draft?.results||(x?planBlocks(s,x):[])
- let hero=`<section class="hero">${art}<div class="kicker"><span class="dot"></span>${draft?'In progress':x?'Today’s session':'Today’s plan'}</div><h2>${esc(name)}</h2>
- ${x||draft?`<div class="flex meta"><span>${icon('time')}${draft?.planned||x?.planned} min</span><span>${icon('pin')}${esc(draft?.place||x?.place)}</span><span>${icon('Drills')}${blocks.length} blocks</span></div>`:limits.rules.length?'<span>'+esc(limits.label)+' · No catch-up required</span>':'<span>Optional work is always off the clock.</span>'}
- <div class="wrap">${draft?button('Resume practice','resume','','light','play'):x?button('Start practice','start',x.id,'light','play'):limits.rules.length?button('Availability','exceptionDay',date,'light'):button('Browse drills','nav','Drills','light','Drills')}${x&&!draft?button('Adjust','slot',x.id,'ghost','edit'):button('Week','nav','Week','ghost')}</div></section>`
+ let hero=`<section class="hero">${art}<div class="kicker"><span class="dot"></span>${draft?(draft.date===date?'Saved practice':'Saved · '+dateLabel(draft.date)):remaining?'Partially complete':x?'Today’s session':'Today’s plan'}</div><h2>${esc(name)}</h2>
+ ${finished&&!draft?'<span>'+daily.minutes+' min logged'+(daily.known?' · '+daily.done+' of '+daily.total+' blocks done':'')+'</span>':x||draft?`<div class="flex meta"><span>${icon('time')}${draft?.planned||x?.planned} min</span><span>${icon('pin')}${esc(draft?.place||x?.place)}</span><span>${icon('Drills')}${draft?.date===date&&daily.known&&draft.slot&&daily.visits.some(v=>v.active)||remaining&&daily.known&&!draft?daily.done+' of '+daily.total+' done':blocks.length+' blocks'}</span></div>`:limits.rules.length?'<span>'+esc(limits.label)+' · No catch-up required</span>':'<span>Optional work is always off the clock.</span>'}
+ <div class="wrap">${draft?button('Resume practice','resume','','light','play'):finished?button('View summary','summary',latestPart.id,'light'):x?button(remaining?'Review remaining':'Start practice','start',x.id,'light','play'):limits.rules.length?button('Availability','exceptionDay',date,'light'):button('Browse drills','nav','Drills','light','Drills')}${finished&&!draft?button('Extra practice','nav','Drills','ghost'):x&&!draft?button('Adjust','slot',x.id,'ghost','edit'):button('Week','nav','Week','ghost')}</div></section>`
  const next=pendingSlots.filter(a=>a!==x).slice(0,3)
- let agenda=blocks.length?card('Practice plan',(!draft&&x?slotExplanation(x):'')+blockRows(blocks),act('All drills','nav','Drills')):''
+ let agenda=x?.optional&&!draft?card('Optional practice',blockRows(blocks),act('Review','slot',x.id)):''
  let focus=card('Coach’s focus',`<div class="wrap">${tag(l?'Instructor':p.lock!=='Auto'?'Manual priority':top.confidence)}<strong>${esc(l?.title||assigned)}</strong></div>`+spacer+`<p class="drilldesc">${esc(l?l.instructions:top.why)}</p>`+spacer+act(l?'View lesson':'See priorities',l?'lessonView':'priorities',l?.id||''))
  const late=ordered(availableSlots(s,s.slots.filter(x=>x.date>=shift(date,-13)&&x.date<=date)).filter(x=>!x.optional&&status(s,x)==='missed'&&x.date>=shift(date,-13)))[0]
  const goal=card('Road to scratch',`<div class="between"><div><div class="big">${metricValue('index',current)}</div><small>Handicap index</small></div>${icon('arrow')}<div><div class="big">${metricValue('index',p.goal)}</div><small>Season goal</small></div></div>`+numbers([['score','Avg score'],['gir','GIR'],['three','3-putts']].map(([k,label])=>[metricValue(k,lastValue(s,k)),label]))+sub('Latest recorded figures · '+p.end),act('Stats','nav','Stats'))
  let latest=ordered(s.sessions.filter(z=>!z.void))[0],passed=assess(s).find(x=>(!s.library||x.current)&&x.pass&&!x.list[0].lessonId)
  return `<div class="between title"><div><div class="eyebrow">${dateLabel(date,{weekday:'long',month:'long',day:'numeric'})}</div><h1>${new Date().getHours()<12?'Good morning':new Date().getHours()<17?'Good afternoon':'Good evening'}${p.name?', '+esc(p.name):''}</h1></div><span class="tag">${icon(season==='Winter'?'winter':'flag')}${season} ${season==='Winter'?'training':'phase'}</span></div>`+
- grid(hero+(limits.rules.length?card('Today’s availability',availabilityLabel(date)+sub('Only eligible minutes count toward your targets.')+join(slots.filter(y=>y.date===date&&y.exceptionIds&&!y.planned).map(y=>slotRow(y))),act('Manage','exceptions')):'')+(needCoach().length?card('Instructor review due',hint('Check '+needCoach().map(p=>p.title).join(', ')+'. Your protected changes are still in effect.')+act('Review priorities','coachLog')):'')+(late?card('Missed practice',slotRow(late)+spacer+act('Review a new time','move',late.id)):'')+agenda+card('Up next',next.length?join(next.map(x=>slotRow(x))):sub('No more commitments this week. Choose a drill or plan ahead.'),act('Add session','plan',date))+(latest?card('Latest result',row(latest.title,latest.minutes+' min · '+dateLabel(latest.date),act('Summary','summary',latest.id))+(passed?spacer+hint(s.library?passed.list[0].name+' · Improved median. Vary once, then return to the reference.':'Two passes · '+passed.list[0].name+'. Try one harder variation.'):'') ):''),
+ grid(hero+todayProgress(daily)+(limits.rules.length?card('Today’s availability',availabilityLabel(date)+sub('Only eligible minutes count toward your targets.')+join(slots.filter(y=>y.date===date&&y.exceptionIds&&!y.planned).map(y=>slotRow(y))),act('Manage','exceptions')):'')+(needCoach().length?card('Instructor review due',hint('Check '+needCoach().map(p=>p.title).join(', ')+'. Your protected changes are still in effect.')+act('Review priorities','coachLog')):'')+(late?card('Missed practice',slotRow(late)+spacer+act('Review a new time','move',late.id)):'')+agenda+card('Up next',next.length?join(next.map(x=>slotRow(x))):sub('No more commitments this week. Choose a drill or plan ahead.'),act('Add session','plan',date))+(latest?card('Latest result',row(latest.title,latest.minutes+' min · '+dateLabel(latest.date),act('Summary','summary',latest.id))+(passed?spacer+hint(s.library?passed.list[0].name+' · Improved median. Vary once, then return to the reference.':'Two passes · '+passed.list[0].name+'. Try one harder variation.'):'') ):''),
  weeklyCard()+(s.priorities.some(p=>p.state==='Active')?coachSummary():focus)+goal+goalCard()+
- (s.custom.some(d=>!d.archived&&d.auto)&&!s.priorities.some(p=>p.state==='Active')?card('Custom practice',sub('Your library can contribute to upcoming plans. Review the proposed minutes.')+act('Review plan','propose')):'')+
+ (s.custom.some(d=>!d.archived&&d.auto&&(!s.library?.planner||preference(s,d).mode!=='Manual only'))&&!s.priorities.some(p=>p.state==='Active')?card('Custom practice',sub('Your library can contribute to upcoming plans. Review the proposed minutes.')+act('Review plan','propose')):'')+
  (s.sessions.length&&(!s.backup||s.backup<=shift(date,-7))?card('Protect your progress',sub('Keep a full JSON backup outside this browser. Check your download after exporting.')+act('Backup & restore','data')):''))
 }
 
@@ -142,12 +146,12 @@ function weekPage(){
  grid(card('Schedule',weekStrip(week,viewDate)+buttons(button('Add exception','exceptionNew',viewDate<date?date:viewDate,'soft','add')+act('Manage','exceptions'))+join(weekdays.map((n,i)=>{
   let d=shift(week,i),xs=v.filter(x=>x.date===d),league=i===6&&['Scoring','Pressure','Transition'].includes(phase(p,d))
   return `<div class="row" id="d${d}"><div class="grow"><div class="between"><div class="wrap"><strong>${n} · ${at(d).getDate()}</strong>${d===date?tag('Today'):''}${d===viewDate?tag('Selected'):''}</div>${ib('add','Plan '+d,'plan',d)}</div>${availabilityLabel(d)}${league&&!availabilityOn(s,d).off?sub('Sunday league · use TheGrint · optional review'):''}${xs.length?join(xs.map(x=>slotRow(x))):sub(availabilityOn(s,d).off?'Excused · no practice expected':'Open · recovery or optional practice')}</div></div>`
- })),act('Availability','availability')),exceptionCard(v)+card('Commitments',numbers([[a.all,'Planned min'],[a.minutes,'Actual min'],[pct(a.completion),'Due completed']])+sub(a.done+' of '+a.due+' due sessions complete · '+pct(a.time)+' time adherence · '+a.excused+' excused · '+a.missed+' missed. Optional and excused slots stay outside the denominator.')+spacer+buttons(primary(week>monday(date)?'Current week report':'Weekly report','review',week)+act('Priorities','priorities')))+card('Instructor & custom drills',sub('Preview the next 14 days at '+s.profile.share+'% maximum per visit.')+buttons(act('Review plan','propose',week>date?week:date)+act('Lessons','coachLog')))+card('Schedule changes',sub('Nothing moves without your approval. Open a session to change venue, excuse it or choose another day.')+join(v.filter(x=>status(s,x)==='missed').map(x=>row(x.title,dateLabel(x.date),act('Reschedule','move',x.id))))+join(s.events.filter(e=>e.kind==='move'&&inWeek(e.date,week)).map(e=>row('Moved from '+e.from,e.date))))+card('Course routines',sub('Optional. No penalty for skipping either routine.')+buttons(act('Warm-up','drill','pre')+act('Review','drill','post'))))
+ })),act('Availability','availability')),exceptionCard(v)+selectionPanel()+card('Commitments',numbers([[a.all,'Planned min'],[a.minutes,'Actual min'],[pct(a.completion),'Due completed']])+sub(a.done+' of '+a.due+' due sessions complete · '+pct(a.time)+' time adherence · '+a.excused+' excused · '+a.missed+' missed. Optional and excused slots stay outside the denominator.')+spacer+buttons(primary(week>monday(date)?'Current week report':'Weekly report','review',week)+act('Priorities','priorities')))+card('Instructor & custom drills',sub('Preview the next 14 days at '+s.profile.share+'% maximum per visit.')+buttons(act('Review plan','propose',week>date?week:date)+act('Lessons','coachLog')))+card('Schedule changes',sub('Nothing moves without your approval. Open a session to change venue, excuse it or choose another day.')+join(v.filter(x=>status(s,x)==='missed').map(x=>row(x.title,dateLabel(x.date),act('Reschedule','move',x.id))))+join(s.events.filter(e=>e.kind==='move'&&inWeek(e.date,week)).map(e=>row('Moved from '+e.from,e.date))))+card('Course routines',sub('Optional. No penalty for skipping either routine.')+buttons(act('Warm-up','drill','pre')+act('Review','drill','post'))))
 }
 
 function drillPage(){
  let items=drillList(s).filter(d=>(filterSkill==='All'||d.skill===filterSkill)&&(filterPlace==='All'||d.places.includes(filterPlace))&&(filterLevel==='All'||d.level==filterLevel)&&(filterMin==='Any'||d.min<=Number(filterMin)))
- return title('Drill library','Choose a task that fits your time, facility and bag.',buttons(libraryButton(s)+primary('New drill','custom')+act('My drills','myDrills')))+`<div class="filters">${select('skill','Skill',['All',...skills],filterSkill,'data-filter')+select('place','Facility',['All',...places],filterPlace,'data-filter')+select('level','Level',['All',['1','Foundation'],['2','Transfer'],['3','Pressure'],['4','Level 4'],['5','Level 5']],filterLevel,'data-filter')+select('min','Max minutes',['Any',10,15,20,30],filterMin,'data-filter')}</div>`+
+ return title('Drill library','Choose a task that fits your time, facility and bag.',buttons(libraryButton(s)+plannerDoor()+primary('New drill','custom')+act('My drills','myDrills')))+`<div class="filters">${select('skill','Skill',['All',...skills],filterSkill,'data-filter')+select('place','Facility',['All',...places],filterPlace,'data-filter')+select('level','Level',['All',['1','Foundation'],['2','Transfer'],['3','Pressure'],['4','Level 4'],['5','Level 5']],filterLevel,'data-filter')+select('min','Max minutes',['Any',10,15,20,30],filterMin,'data-filter')}</div>`+
  (items.length?'<div class="cards">'+join(items.map(d=>card('',`<div class="between">${tag(d.skill)+(d.custom?tag(d.source):'')}<small>${d.min} min · L${d.level}</small></div><h3>${esc(d.name)}</h3><p class="grow drilldesc">${esc(d.why)}</p>${sub(d.kit+' · '+d.places.join(' / '))}${button('View drill','drill',d.id,'soft wide','arrow')}`)))+'</div>':hint('No drills match these filters. Try another facility or duration.'))
 }
 function instructions(d){
@@ -159,13 +163,14 @@ function drillDetail(id){
  if(d.custom)return customView(d)
  const block=conflictFor(s,soloSlot(d,d.places[0]),d)
  show(d.name,(block?hint('Instructor override · '+block.title+'. This drill is held when it conflicts with the selected scope.','notice')+spacer:'')+buttons(tag(d.skill)+tag(d.min+' min')+tag('Level '+d.level))+spacer+hint(d.why)+sub(d.kit)+instructions(d)+
- (d.protocol?sub('Next · '+d.harder)+spacer+button('Manage drill','lib-item',id)+spacer:sub(d.score?'Measure · '+d.score+' · '+s.profile.pass+'% challenge. Retest on a different day.':'Unscored activity.')+sub('Next · '+d.harder)+spacer+ref(d.ref)+spacer)+
+ (d.protocol?sub('Next · '+d.harder)+spacer+button('Manage drill','lib-item',id)+(s.library.planner?act('Selection','pickPref',id):'')+spacer:sub(d.score?'Measure · '+d.score+' · '+s.profile.pass+'% challenge. Retest on a different day.':'Unscored activity.')+sub('Next · '+d.harder)+spacer+ref(d.ref)+spacer)+
  (ok?select('place','Practice location',d.places)+spacer+primary('Start drill','solo',id,'play'):hint('Required equipment is unavailable. Update your bag or select an alternative.'))+spacer+
  (lesson?hint('Active lesson · '+lesson.title+'. Follow its restrictions.'): '')+act('Alternative · '+drillFor(s,d.alt).name,'drill',d.alt))
 }
 function slotView(id){
  let x=effectiveSlot(s,slotBy(id)),st=status(s,x),isDone=st==='done'
  let last=linked(s,id).at(-1)
+ if(x.selection&&x.status==='excused'&&slotBy(id)?.status==='planned'&&x.planned&&x.blocks.every(b=>b.reserve))return show(x.title,hint(x.reason)+buttons((reviewable(s,slotBy(id),date)&&s.library?.planner?.enabled?act('Compare','comparePicks',id):'')+act('Review availability','exceptionDay',x.date)+act('Keep excused','close')))
  if(x.exceptionIds&&!x.planned){
   return show(x.title,buttons(tag('Excused')+tag(x.place)+tag(x.baseMinutes+' min removed'))+spacer+
    hint(x.constraint+'. Excluded from compliance. No replacement is required.')+
@@ -202,7 +207,7 @@ function planForm(d,id=''){
   await save(n=>{
    ensureWeek(n,f.date)
    let patch={date:f.date,club:f.club,alloc:f.drill==='keep'?(x?.alloc||[]):[],title:f.title.trim()||drillFor(s,blocks[0].drill).name,planned:+f.min,place:f.place,blocks,optional:!!f.optional||blocks.every(b=>['pre','post'].includes(b.drill)),status:'planned',manual:true}
-   if(old){Object.assign(n.slots.find(a=>a.id===id),patch);n.events.push(record({kind:f.date!==old.date?'move':'edit',slot:id,from:old.date,date:f.date,old}))}
+   if(old){if(f.drill!=='keep')delete n.slots.find(a=>a.id===id).selection;Object.assign(n.slots.find(a=>a.id===id),patch);n.events.push(record({kind:f.date!==old.date?'move':'edit',slot:id,from:old.date,date:f.date,old}))}
    else n.slots.push(record(patch))
   },'Plan saved')
  },'Save plan')
@@ -430,6 +435,8 @@ function startSession(x,solo=false,approved=false,fill=''){
  else {
   x=effectiveSlot(s,x)
   if(x.status==='excused'||status(s,x)==='done')return slotView(x.id)
+  const part=pendingPart(linked(s,x.id))
+  if(part)return continuePart(x,part)
  }
  let blocks=planBlocks(s,x)
  if(s.library){
@@ -456,7 +463,7 @@ function startSession(x,solo=false,approved=false,fill=''){
   if(!blocks.length)return
  }
  if(solo&&blocks[0].held)return show('Protected practice',hint(blocks[0].reason+' Select a compatible activity or review your priority.')+buttons(act('View priorities','coachLog')+act('Browse drills','nav','Drills')))
- let draft=record({slot:solo?null:x.id,title:solo&&blocks[0].lessonId?blocks[0].name:x.title,date,place:x.place,planned:s.library?sum(blocks.map(b=>b.min)):x.planned,step:0,elapsed:0,started:Date.now(),results:blocks.map(b=>({...b,elapsed:0,undo:[],notes:''}))})
+ let draft=record({slot:solo?null:x.id,title:solo&&blocks[0].lessonId?blocks[0].name:x.title,date,place:x.place,planned:s.library?sum(blocks.map(b=>b.min)):x.planned,step:0,elapsed:0,started:Date.now(),results:blocks.map((b,blockIndex)=>({...b,blockIndex,blockState:'open',elapsed:0,undo:[],notes:''}))})
  return save(n=>{n.draft=draft},'',true).then(ok=>{if(ok){closeDialog();practice();window.scrollTo(0,0)}})
 }
 function soloSlot(d,place){return {title:d.name,place,planned:d.min,blocks:[{drill:d.id,min:d.min}],date,optional:['pre','post'].includes(d.id)}}
@@ -492,12 +499,32 @@ function draftChange(fn,paint=true){
    if(fn){tickClock(d);fn(d,d.results[d.step])}
   },'',true,false,true)
   if(ok&&paint&&$('#timer')){
+    if(paint==='score'&&copy.step===s.draft.step&&updateScoreInPlace())return
     const old=document.activeElement?.dataset
     practice()
     if(old?.a)Array.from(main.querySelectorAll('button[data-a]')).find(b=>b.dataset.a===old.a&&b.dataset.id===old.id)?.focus({preventScroll:true})
    }
  }).catch(fail)
  return draftQueue
+}
+// A tally changes the count, not the screen. Leave the focused button, open
+// instructions, form fields and viewport in place after the draft write succeeds.
+function updateScoreInPlace(){
+ const counter=$('#session-score'),d=s.draft,b=d.results[d.step]
+ if(!counter||b.mode==='paired')return false
+ counter.textContent=b.hits+'/'+b.tries
+ const role=$('#session-role')
+ if(role)role.disabled=!!b.tries
+ // Skip stays available only for an untouched open block.
+ const skip=main.querySelector('[data-a="skipBlock"]')
+ if(hasAttempts(b))skip?.remove()
+ else if(!skip&&b.blockState!=='done'&&b.blockState!=='skipped'){
+  main.querySelector('[data-a="swap"]')?.insertAdjacentHTML('beforebegin',act('Skip block','skipBlock'))
+ }
+ const elapsed=$('#session-outline')?.children[d.step]?.querySelector('small')
+ if(elapsed)elapsed.textContent=(b.blockState?blockLabel(b)+' · ':'')+timeText(b.elapsed)+' / '+b.min+' min'
+ updateTime()
+ return true
 }
 function resumeSession(){
  const d=s.draft,l=liveLesson(s,date)
@@ -514,23 +541,23 @@ function resumeSession(){
 }
 function practice(){
  let d=s.draft;if(!d)return render()
- let b=d.results[d.step],i=d.step,finish=i===d.results.length-1
+ let b=d.results[d.step],i=d.step,finish=i===d.results.length-1,skipped=b.blockState==='skipped'
  const previously=b.protocol?null:assess(s).find(t=>t.key===testKey({...b,place:d.place}))
  const standard=drillFor(s,b.drill)
  const shortBlock=!b.lessonId&&standard&&b.min<standard.min
  const pace=shortBlock?hint('Short block · '+b.min+' min. Stop at the timer even if the full sequence below calls for more. Use your normal pace and record only completed attempts.'+(b.score?' A shortened set is practice only.':''),'notice')+spacer:''
  main.innerHTML=title(d.title,'Block '+(i+1)+' of '+d.results.length+' · '+d.place,act('Save & leave','leave'))+
- grid(card(b.name,buttons(tag(b.min+' min')+tag(b.skill))+spacer+hint(b.why)+spacer+pace+(!b.lessonId&&['map','mix','wedge','safe','tee-pair','virtual'].includes(b.drill)?distanceHint(b.drill==='wedge',b.drill,d.place):'')+instructions(b)+
- (b.score&&b.protocol?taskScoring(b):b.score?`<div class="divider"></div><div class="between"><h3>${esc(b.score)}</h3><span class="counter" role="status" aria-live="polite">${b.hits}/${b.tries}</span></div>${sub(b.lessonId?'Use your instructor’s criteria. Reassess at review.':'Target '+s.profile.pass+'% · '+(previously?previously.status:'Use the same setup for a retest.'))}${spacer}<div class="flex scoring">${button('Miss','attempt','0','outline')+button('Hit','attempt','1','primary','ok')}</div>${buttons(act('Undo last','undo')+act('Set totals','totals'))}<div class="fields"><label>Setup or distance<input id="session-setup" value="${esc(b.setup)}" placeholder="e.g. 4 ft, large"></label><label>Level<select id="session-level">${[1,2,3,4,5].map(l=>'<option '+(l===b.level?'selected':'')+'>'+l+'</option>').join('')}</select></label></div>`:'')+
- spacer+`<label>Block notes<textarea id="session-notes" placeholder="What happened?">${esc(b.notes)}</textarea></label>`+sub('Next level · '+b.harder)+spacer+buttons((i?button('Previous','step','-1'):'')+primary(finish?'Finish & review':'Next block',finish?'finish':'step','1','arrow')+(!finish?act('End early','finish'):'')+act('Swap drill','swap'))),
- card('Block timer',`<div class="timer" id="timer"></div><p class="sub" id="elapsed"></p>`+spacer+button(d.started?'Pause':'Resume','pause','','soft wide')+act('Discard draft','discard'))+sub('The timer pauses when you leave the app. After an interruption, check actual minutes before saving.')+card('Session outline',join(d.results.map((r,j)=>row(r.name,timeText(r.elapsed)+' / '+r.min+' min',i===j?tag('Now'):act('Open','jump',j))))))
+ grid(card(b.name,buttons(tag(b.min+' min')+tag(b.skill)+(b.blockState&&b.blockState!=='open'?tag(blockLabel(b)):''))+spacer+hint(b.why)+spacer+pace+(!b.lessonId&&['map','mix','wedge','safe','tee-pair','virtual'].includes(b.drill)?distanceHint(b.drill==='wedge',b.drill,d.place):'')+instructions(b)+
+ (skipped?hint('Skipped. Reopen to record attempts.'):b.score&&b.protocol?taskScoring(b):b.score?`<div class="divider"></div><div class="between"><h3>${esc(b.score)}</h3><span class="counter" id="session-score" role="status" aria-live="polite">${b.hits}/${b.tries}</span></div>${sub(b.lessonId?'Use your instructor’s criteria. Reassess at review.':'Target '+s.profile.pass+'% · '+(previously?previously.status:'Use the same setup for a retest.'))}${spacer}<div class="flex scoring">${button('Miss','attempt','0','outline')+button('Hit','attempt','1','primary','ok')}</div>${buttons(act('Undo last','undo')+act('Set totals','totals'))}<div class="fields"><label>Setup or distance<input id="session-setup" value="${esc(b.setup)}" placeholder="e.g. 4 ft, large"></label><label>Level<select id="session-level">${[1,2,3,4,5].map(l=>'<option '+(l===b.level?'selected':'')+'>'+l+'</option>').join('')}</select></label></div>`:'')+
+ spacer+`<label>Block notes<textarea id="session-notes" placeholder="What happened?">${esc(b.notes)}</textarea></label>`+sub('Next level · '+b.harder)+spacer+buttons((i?button('Previous','step','-1'):'')+primary(finish?'Finish & review':skipped||b.blockState==='done'?'Next block':'Complete & next',finish?'finish':'step','1','arrow')+(!finish?act('End early','finish'):'')+(skipped||b.blockState==='done'?act('Reopen block','reopenBlock'):(!hasAttempts(b)?act('Skip block','skipBlock'):'')+act('Swap drill','swap')))),
+ card('Block timer',`<div class="timer" id="timer"></div><p class="sub" id="elapsed"></p>`+spacer+button(d.started?'Pause':'Resume','pause','','soft wide')+act('Discard draft','discard'))+sub('The timer pauses when you leave the app. After an interruption, check actual minutes before saving.')+card('Session outline','<div id="session-outline">'+join(d.results.map((r,j)=>row(r.name,(r.blockState?blockLabel(r)+' · ':'')+timeText(r.elapsed)+' / '+r.min+' min',i===j?tag('Now'):act('Open','jump',j))))+'</div>'))
  updateTime()
 }
 function totals(){
  let r=s.draft.results[s.draft.step]
  show('Attempt totals',numeric('hits','Successes',r.hits,0,9999,1,'required')+numeric('tries','Attempts',r.tries,0,9999,1,'required'),async f=>{
   assert(+f.hits<=+f.tries,'Successes exceed attempts')
-  await draftChange((d,b)=>{b.hits=+f.hits;b.tries=+f.tries;b.undo=[]});if(!blocked)closeDialog()
+  await draftChange((d,b)=>{b.hits=+f.hits;b.tries=+f.tries;b.undo=[]},'score');if(!blocked)closeDialog()
  })
 }
 function swap(){
@@ -543,7 +570,7 @@ function swap(){
  show('Swap this block',select('id','Compatible alternative',allowed.map(d=>[d.id,d.name]),b.alt,'required','full')+hint('Duration and notes stay intact.'),async f=>{
   const next=resolveBlocks(s,{...context,blocks:[{drill:f.id,min:b.min}],category:visitType(context)},[]).blocks[0]
   assert(next&&!next.held,'Review instructor restrictions.')
-  await draftChange((d,r)=>{d.results[d.step]={...next,elapsed:r.elapsed,undo:[],notes:r.notes}});if(!blocked)closeDialog()
+  await draftChange((d,r)=>{d.results[d.step]={...next,blockIndex:r.blockIndex??d.step,blockState:'open',elapsed:r.elapsed,undo:[],notes:r.notes}});if(!blocked)closeDialog()
  })
 }
 const roundExtra=()=>field('course','Course')+field('tees','Tees')+numeric('holes','Holes completed','',1,18,1)+numeric('score','Score','',1,500,1)+field('settings','Putting, mulligans and settings','','text','','full')+field('segment','Holes played, e.g. front 9')
@@ -551,10 +578,22 @@ async function finish(){
  await draftChange(d=>{d.started=null})
  if(blocked)return
  let d=s.draft
- show('Finish practice',numeric('minutes','Actual minutes',Math.max(1,Math.round(d.elapsed/60)),1,1440,1,'required')+select('complete','Outcome',[['yes','Completed'],['no','Partial']],d.step===d.results.length-1?'yes':'no')+note('notes','Session review')+(d.results.some(x=>x.drill==='virtual')?'<h3>Virtual golf · optional</h3>'+roundExtra():'')+hint('Unscored blocks never become failed attempts. Minutes are counted once.'),async f=>{
+ const last=d.step===d.results.length-1
+ const states=d.results.map((r,i)=>reviewOutcome(r,i===d.step,last))
+ const outcomes=d.results.map((r,i)=>select('out'+i,(i+1)+' · '+r.name,
+  [['done','Done'],['partial','Partial'],...(!hasAttempts(r)&&!r.severe?[['open','Not started'],['skipped','Skipped']]:[])],states[i],'','full')).join('')
+ show('Finish practice',numeric('minutes',d.continuationOf?'New minutes only':'Actual minutes',Math.max(1,Math.round(d.elapsed/60)),1,1440,1,'required')+select('complete','Visit outcome',[['yes','Completed'],['no','Partial']],states.every(v=>v==='done')?'yes':'no')+sub('Completed closes the visit. Check each block separately. For an exact pause, close this window and tap Save & leave.')+outcomes+note('notes','Session review')+(d.results.some(x=>x.drill==='virtual')?'<h3>Virtual golf · optional</h3>'+roundExtra():'')+hint('Unscored blocks never become failed attempts. Minutes are counted once.'),async f=>{
   assert(f.holes||!(f.course||f.score||f.settings||f.tees||f.segment),'Enter holes played to save virtual golf.')
   let id=d.id,ok=await save(n=>{
    const a=n.draft
+   assert(a?.id===id,'Draft changed. Review Today again.')
+   a.results.forEach((r,i)=>{
+    const v=f['out'+i]
+    assert(['open','done','skipped','partial'].includes(v)&&(!hasAttempts(r)&&!r.severe||!['open','skipped'].includes(v)),'Review the outcome of '+r.name)
+    r.blockIndex??=i
+    r.blockState=v
+   })
+   assert(f.complete!=='yes'||a.results.some(r=>['done','partial'].includes(r.blockState)),'Mark the work you did or save this visit as Partial.')
    for(const r of a.results)if(r.protocol){
     assert(r.severe==null||r.severe<=r.tries+(r.aTries||0)+(r.bTries||0),'Check the severe miss count for '+r.name+'.')
     if(!r.clubLabel&&r.clubId)r.clubLabel=nameOfClub(r.clubId)||''
@@ -577,11 +616,11 @@ function oldInstructions(r){
  return d?instructions(d):sub('Use the original session notes.')
 }
 function historyBlocks(x){
- return join(x.results.map(r=>details(r.name+' · '+(scoreLine(r)||'Notes'),sub(r.setup)+sub(r.notes)+oldInstructions(r))))
+ return join(x.results.map(r=>details(r.name+' · '+(r.blockState?blockLabel(r)+' · ':'')+(hasAttempts(r)?scoreLine(r):'Notes'),sub(r.setup)+sub(r.notes)+oldInstructions(r))))
 }
 function summary(id){
  let x=s.sessions.find(r=>r.id===id)
- show('Session summary','<h3>'+esc(x.title)+'</h3>'+sub(dateLabel(x.date)+' · '+x.place+' · '+x.minutes+' min · '+(x.complete?'Complete':'Partial'))+join(x.results.map(r=>row(r.name,[r.setup,r.notes,r.protocol?describe(r):''].filter(Boolean).join(' · '),tag(scoreLine(r)||timeText(r.elapsed||0)))))+spacer+sub(x.notes)+(s.library&&x.results.length?details('Instructions used',historyBlocks(x)):'')+spacer+act('Practice history','history')+buttons(primary('See tests','tests')+button('Done','close')))
+ show('Session summary','<h3>'+esc(x.title)+'</h3>'+sub(dateLabel(x.date)+' · '+x.place+' · '+x.minutes+' min · '+(x.complete?'Complete':'Partial'))+join(x.results.map(r=>row(r.name,[r.blockState?blockLabel(r):'',r.setup,r.notes,r.protocol?describe(r):''].filter(Boolean).join(' · '),tag(hasAttempts(r)?scoreLine(r):timeText(r.elapsed||0)))))+spacer+sub(x.notes)+(s.library&&x.results.length?details('Instructions used',historyBlocks(x)):'')+(x.slot&&linked(s,x.slot).length>1?details('Other parts of this visit',join(linked(s,x.slot).filter(a=>a.id!==x.id).map(a=>act('Summary · '+a.minutes+' min','summary',a.id)))):'')+spacer+act('Practice history','history')+buttons(primary('See tests','tests')+button('Done','close')))
 }
 function manual(id){
  const x=effectiveSlot(s,slotBy(id))
@@ -832,6 +871,7 @@ function lessonForm(parent='',prefill=''){
   const lesson=l||record({date:dt,title:f.title,instructor:f.instructor,observations:f.observations,thought:f.thought,place:f.place,skill:f.skill,instructions:f.instructions,objective:f.objective,reference:f.reference,video:vids[0]||'',links:vids.slice(1),progress:[],follow:f.follow})
   const drill=f.assignment?drillFor(s,f.assignment):record({custom:true,name:f.drillName.trim()||f.title,steps:f.instructions.split('\n').map(x=>x.trim()).filter(Boolean),skill:f.skill,kit:f.kit,why:f.title,score:f.objective,level:+f.level,places:[f.place],min:+f.min,reps:+f.reps,frequency:+f.frequency,auto:true,rev:1,history:[],source:'Instructor',tier:f.tier,club:f.club,notes:'',archived:false})
   assert(drill.skill===f.skill&&drill.places.includes(f.place),'Match the selected drill’s skill and primary facility.')
+  if(s.library?.planner&&f.active&&f.assignment)assert((preference(s,drill).mode!=='Manual only'||drill.derived==='flight'&&drill.auto)&&preference(s,drill).equipped,'Enable this drill and confirm its equipment under Adaptive selection before assigning it.')
   const p=record({lessonId:lesson.id,title:f.title,thought:f.thought,cue:f.instructions,criteria:f.objective,drillId:drill.id,skill:f.skill,rev:1,history:[],state:f.active?'Active':'Paused',...scopePatch(f,dt,drill)})
   const ok=await save(n=>{
    if(!add)n.lessons.push(lesson)
@@ -892,6 +932,7 @@ function managePriority(id){
    const selected=drillFor(s,f.assignment)
    assert(f.title.trim()&&f.instructions.trim()&&f.objective.trim(),'Enter a title, instructions and criteria.')
    assert(!selected.archived||f.state!=='Active','Select an available drill before activating.')
+   if(s.library?.planner&&f.state==='Active'&&(p.state!=='Active'||selected.id!==p.drillId))assert(preference(s,selected).mode!=='Manual only'&&preference(s,selected).equipped,'Enable the drill and confirm its equipment under Adaptive selection first.')
    const patch={...scopePatch(f,p.start,selected),drillId:selected.id,state:f.state,title:f.title,thought:f.thought,cue:f.instructions,criteria:f.objective}
    const ok=await save(n=>{
     revision(coachFor(n,id),patch,p.state+' → '+f.state)
@@ -915,8 +956,8 @@ function customForm(id='',duplicate=false){
   numeric('min','Duration · min',d.min||10,1,300,1,'required')+numeric('reps','Repetitions',d.reps||10,1,9999,1,'required')+
   numeric('frequency','Visits per week',d.frequency||2,1,14,1,'required')+select('source','Source',['Personal','Instructor'],d.source)+
   select('tier','Assignment',tiers,d.tier||'Recommended')+(s.library?select('mode','Scoring',[['hits','Hits'],['paired','Paired A and B'],['checks','Decision checks'],['notes','Notes only']],d.mode||'hits')+note('layout','Setup & measurements',d.layout)+note('failure','Failure or stop',d.failure)+note('harder','Progression',d.harder)+note('log','What to log',d.log):'')+note('score','Success criteria',d.score,s.library?'':'required')+note('notes','Notes',d.notes)+
-  (s.library&&id&&!duplicate?tick('cosmetic','Wording only. Same test, equipment and scoring.'):'')+tick('auto','Consider in generated plans',duplicate&&s.library?false:d.auto??true)+hint('A lesson sets the technical protection and assignment level. For other drills this level controls proposal order. Keep availability and equipment current.'),async f=>{
-   const patch={name:f.name.trim(),skill:f.skill,level:+f.level,why:f.why.trim(),steps:f.steps.split('\n').map(v=>v.trim()).filter(Boolean),kit:f.kit,club:f.club,places:places.filter((v,i)=>f['place'+i]),min:+f.min,reps:+f.reps,frequency:+f.frequency,source:f.source,tier:f.tier,score:f.score.trim(),notes:f.notes,auto:!!f.auto}
+  (s.library&&id&&!duplicate?tick('cosmetic','Wording only. Same test, equipment and scoring.'):'')+(s.library?.planner?select('policy','Automatic selection',optOutOnly(d)?['Manual only']:planModes,duplicate?'Manual only':id?preference(s,d).mode:'Eligible','required','full'):tick('auto','Consider in generated plans',duplicate&&s.library?false:d.auto??true))+hint('A lesson sets the technical protection and assignment level. For other drills this level controls proposal order. Keep availability and equipment current.'),async f=>{
+   const patch={name:f.name.trim(),skill:f.skill,level:+f.level,why:f.why.trim(),steps:f.steps.split('\n').map(v=>v.trim()).filter(Boolean),kit:f.kit,club:f.club,places:places.filter((v,i)=>f['place'+i]),min:+f.min,reps:+f.reps,frequency:+f.frequency,source:f.source,tier:f.tier,score:f.score.trim(),notes:f.notes,auto:f.policy?f.policy!=='Manual only':!!f.auto}
    assert(patch.places.length,'Choose one or more compatible facilities.')
    if(s.library){
     Object.assign(patch,{layout:f.layout,failure:f.failure,harder:f.harder,mode:f.mode,log:f.log})
@@ -936,7 +977,12 @@ function customForm(id='',duplicate=false){
    }
    if(existing)assert(!s.priorities.some(p=>p.drillId===id&&(p.skill!==f.skill||p.club&&f.club&&p.club!==f.club)),'A linked priority uses another skill or club. Duplicate this drill to create a separate version.')
    const item=existing?d:record({...patch,custom:true,archived:false,history:[],rev:1})
-   const ok=await save(n=>{if(existing)revision(drillFor(n,id),patch,'Edited drill');else n.custom.push(item)},'Drill saved')
+   const ok=await save(n=>{if(existing)revision(drillFor(n,id),patch,'Edited drill');else n.custom.push(item)
+    if(n.library?.planner){
+     const old=existing?preference(s,d):{mode:'Eligible',frequency:patch.frequency,equipped:true}
+     if(!existing||old.mode!==f.policy)setPreference(n,item.id,f.policy,Math.min(old.frequency,patch.frequency),old.equipped)
+    }
+   },'Drill saved')
    if(ok)drillDetail(item.id)
   },'Save drill')
 }
@@ -948,13 +994,13 @@ function customView(d){
   sub([nameOfClub(d.club),d.kit,d.places.join(' / ')].filter(Boolean).join(' · '))+instructions(d)+
   sub('Success · '+d.score)+sub(d.notes)+spacer+join(refs.map(p=>row(p.title,p.tier+' · '+coachState(p,date),act('Review','managePriority',p.id))))+
   (!d.archived&&eligible(s,d)?select('place','Practice location',d.places)+spacer+buttons(primary('Start drill','solo',d.id)+act('Review plan','propose')):hint('Unavailable for practice. Check archive status and equipment.'))+
-  buttons((!d.archived?act('Use in a lesson','linkDrill',d.id):'')+act('Edit','custom',d.id)+act('Duplicate','duplicate',d.id)+act(d.archived?'Restore':'Archive','archiveDrill',d.id))+
+  buttons((s.library?.planner?act('Selection','pickPref',d.id):'')+(!d.archived?act('Use in a lesson','linkDrill',d.id):'')+act('Edit','custom',d.id)+act('Duplicate','duplicate',d.id)+act(d.archived?'Restore':'Archive','archiveDrill',d.id))+
   details('Scored history · '+rows.length,table(['Day','Version','Place','Score'],rows.map(r=>[r.date,r.drillRev,r.place,r.hits+'/'+r.tries]))+act('Compare tests','tests'))+
   details('Previous versions · '+d.history.length,join(d.history.slice().reverse().map(h=>row('v'+h.before.rev+' · '+h.before.name,h.before.steps.join(' · '))))))
 }
 function archiveDrill(id){
  const d=drillFor(s,id)
- show(d.archived?'Restore drill':'Archive drill',hint('Scores and prior instructions stay in history. An active priority will keep protecting its scope even if its drill is archived. Reapprove any replacement minutes.'),async()=>{
+ show(d.archived?'Restore drill':'Archive drill',(s.library?.planner?sub('Selection when active · '+preference(s,d).mode+' · '+preference(s,d).frequency+' per week.'):'' )+hint('Scores and prior instructions stay in history. An active priority will keep protecting its scope even if its drill is archived. Reapprove any replacement minutes.'),async()=>{
   const ok=await save(n=>revision(drillFor(n,id),{archived:!d.archived,...(n.library?{content:uid(),protocol:scoreSnapshot(d).protocol}:{})},d.archived?'Restored':'Archived'),'Library updated')
   if(ok)myDrills()
  },d.archived?'Restore drill':'Archive drill')
@@ -991,7 +1037,7 @@ function slotExplanation(x){
  const a=resolveBlocks(s,x)
  if(x.constraint)a.warnings.unshift(x.constraint+' · '+(x.baseMinutes-x.planned)+' minutes excused.')
  if(x.heldAllocation)a.warnings.push('An instructor block no longer fits your time budget. Review the practice balance.')
- return join([...new Set([...a.warnings,...a.blocks.map(b=>b.reason).filter(Boolean)])].map(v=>hint(v)+spacer))
+ return join([...new Set([...a.warnings,...a.blocks.filter(b=>b.reason).map(b=>x.selection?b.name+' · '+b.reason:b.reason)])].map(v=>hint(v)+spacer))
 }
 
 
@@ -1014,7 +1060,7 @@ function streak(){
 function saveReview(){
  let w=selectedReview||monday(date),d=decision(s,w===monday(date)?date:shift(w,6)),text=report(s,w),apply=d.change&&s.profile.lock==='Auto'&&w===monday(date)
  const limit=focusLimit(s,date)
- show('Save weekly review',hint(apply?'Fresh evidence supports shifting up to '+limit+'% of flexible time toward '+d.top+'. Next week’s defaults refresh. Manual plans stay in place.':'Store this version and its evidence. Existing commitments stay in place.')+(apply?tick('apply','Use the new focus on upcoming plans',true):''),f=>save(n=>{n.reviews.push(record({...d,text}));if(f.apply){n.focus={skill:d.top,since:date,adapted:true,limit};rebuild(n,shift(monday(date),7))}},'Review saved'))
+ show('Save weekly review',hint(apply?'Fresh evidence supports shifting up to '+limit+'% of flexible time toward '+d.top+'. New weeks use this focus. Saved adaptive visits stay in place.':'Store this version and its evidence. Existing commitments stay in place.')+(apply?tick('apply','Use the new focus on upcoming plans',true):''),f=>save(n=>{n.reviews.push(record({...d,text}));if(f.apply){n.focus={skill:d.top,since:date,adapted:true,limit};if(!n.library?.planner)rebuild(n,shift(monday(date),7))}},'Review saved'))
 }
 function priorities(){
  const d=decision(s,date)
@@ -1040,10 +1086,10 @@ function availability(){
  let p=s.profile
  show('Weekly availability','<div class="full">'+button('Availability & exceptions','exceptions')+'</div>'+hint('Winter minutes by day. Two equal outdoor days split by venue. Other patterns use the selected shares. Set a day to zero to keep it open. Edit a session separately for one-off changes.')+
  join(weekdays.map((d,i)=>numeric('w'+i,d+' · winter min',p.winter[i],0,300,1,'required')+select('s'+i,d+' · outdoor',[['0','Off'],['1','Available'],['2','Double share']],p.summer[i])))+numeric('budget','Outdoor minutes per week',p.budget,0,600,1,'required')+
- details('Season boundaries · MM-DD','<div class="fields">'+join(['Transition','Scoring','Pressure','Review','Winter'].map((d,i)=>field('p'+i,d,p.phases[i],'text','required')))+'</div>')+hint('Saving recalculates future default sessions including today. Review instructor minutes again if the blocks change. Manual, completed and in-progress sessions are preserved.'),f=>save(n=>{
+ details('Season boundaries · MM-DD','<div class="fields">'+join(['Transition','Scoring','Pressure','Review','Winter'].map((d,i)=>field('p'+i,d,p.phases[i],'text','required')))+'</div>')+(s.library?.planner?tick('rebuild28','Also recalculate saved flexible visits, including today. Leave unchecked for new weeks only.'):hint('Saving recalculates future default sessions including today. Review instructor minutes again if the blocks change. Manual, completed and in-progress sessions are preserved.')),f=>save(n=>{
   let q=n.profile
   q.winter=q.winter.map((v,i)=>+f['w'+i]);q.summer=q.summer.map((v,i)=>+f['s'+i]);q.budget=+f.budget;q.phases=q.phases.map((v,i)=>f['p'+i])
-  validateState(n);rebuild(n,date)
+  validateState(n);if(!n.library?.planner||f.rebuild28)rebuild(n,date)
  },'Availability updated'),'Apply schedule')
 }
 
@@ -1200,6 +1246,7 @@ function homePutting(){
 const quick=()=>'<div class="actions">'+join([['Practice','manual'],['Home putting','homePutting'],['Lesson','lesson'],['Snapshot','snapshot'],['Handicap','handicap'],['Outdoor round','round'],['Virtual golf','virtual'],['Technical practice','techSummary'],['Map My Bag','mapBag'],['Wedge test','wedgeSummary'],['TrackMan shot','shot'],['Skills test','vendor'],['Import file','import'],['Weekly review','review']].map(([name,a])=>button(name,a,'','soft')) )+'</div>'
 function guide(){
  show('Guide & references',hint('Open Today and start the scheduled visit. For ad hoc practice choose a drill. Always use TheGrint on the course.')+spacer+
+ details('Adaptive drill selection',sub('Open Drills → Adaptive selection. Check both devices are on 2.8, have the same synced revision and have independent backups before enabling it once. Sync the second device before making changes there.')+sub('Opening a new week saves it. Change a saved flexible visit only through Week → Review visits → Compare. Check the differences and approve that visit, or keep it. A personal drill import starts manual unless you opt in. Instructor assignments stay protected.')+sub('A required target that cannot fit appears under Week. It never creates extra visits. The club and facility must match. Uncheck the equipment box when a drill needs unavailable supplies.'))+
  sub('Use Log → Lessons to add a technical priority, review restrictions or approve replacement minutes. Drills → My drills stores your assignments. Updating on the same website keeps this device’s saved records. Keep independent backups.')+sub('Under Week, add an exception for one day, a range or a recurring change. Review affected visits before saving. Restrictions never create catch-up time.')+sub('Settings changes your bag, goals and time. Log holds your lessons, historical records, weekly review and JSON backup. Export a copy before clearing this browser or switching devices.')+
  sub(privateSetup?'This file runs without hosting. Open the same file in the same normal browser profile. For the installable version, serve the separate web folder over HTTPS.':'Install from a browser menu where supported, or Share → Add to Home Screen on iPhone. Confirm Offline ready before disconnecting.')+
  sub('Storage belongs to this browser profile and origin. Anyone using the same profile may access it. See Log → Data for this device’s Google connection and last verified revision. Always keep private backups outside the browser.')+spacer+
@@ -1211,7 +1258,7 @@ function dataPage(){
  join(Object.keys(templates).map(type=>row(({snapshots:'Stat snapshots',rounds:'Outdoor & virtual',shots:'TrackMan readings',legacy:'Original Sheet'})[type],s[type].filter(x=>!x.void).length+' records',buttons(act('Template','template',type)+act('CSV','csv',type)))))+
  sub('Shot units · yards, degrees, mph and rpm. Right is positive. Percentages use 0–100. Date format YYYY-MM-DD.')+details('Example field mapping',table(['Data','Fields'],[['Shots','session, order, club, swing, lie, normalized, carry, side'],['Rounds','kind = outdoor or virtual, holes, score'],['Snapshots','source, window, gir, putts, index'],['Legacy','Original seven Sheet columns']]))+details('Import history',join(s.imports.map(x=>row(x.type,x.date+' · '+x.count+' accepted · '+x.held+' held')))||sub('No imports.'))),
  card('Practice CSVs',sub('Use these for analysis. Restore from the full backup below.')+buttons(act('Sessions','csv','sessions')+act('Drill results','csv','results')+act('Lessons','csv','lessons')))+
- card('Backup & recovery',(s.library?(privateSetup?'':'<p><a href="./recovery.html" target="_blank" rel="noopener">Verify a backup without restoring</a></p>')+spacer:'')+sub('Keep an independent copy of your data. CSV extracts are for analysis. Use JSON to restore all records, including assignments and saved drafts. Versions 2.0 through 2.6 are supported. Keep separate backups even when connected. Confirm the latest revision before switching devices.')+spacer+button('Export full backup','backup','','primary wide','down')+spacer+button('Export encrypted backup','secure','','soft wide')+sub('The full backup above is readable JSON. Choose encrypted for transfers. This protects the file only.')+spacer+button('Restore JSON','restore','','outline wide')+spacer+act('Previous restore point','rollback')+sub(s.backup?'Last export requested '+s.backup:'No export recorded on this device.')+spacer+hint('Backups contain private information. Keep them off public repositories. Verify a full backup before any restore or device change.','notice'))+
+ card('Backup & recovery',(s.library?(privateSetup?'':'<p><a href="./recovery.html" target="_blank" rel="noopener">Verify a backup without restoring</a></p>')+spacer:'')+sub('Keep an independent copy of your data. CSV extracts are for analysis. Use JSON to restore all records, including assignments and saved drafts. Versions 2.0 through 2.8 are supported. Keep separate backups even when connected. Confirm the latest revision before switching devices.')+spacer+button('Export full backup','backup','','primary wide','down')+spacer+button('Export encrypted backup','secure','','soft wide')+sub('The full backup above is readable JSON. Choose encrypted for transfers. This protects the file only.')+spacer+button('Restore JSON','restore','','outline wide')+spacer+act('Previous restore point','rollback')+sub(s.backup?'Last export requested '+s.backup:'No export recorded on this device.')+spacer+hint('Backups contain private information. Keep them off public repositories. Verify a full backup before any restore or device change.','notice'))+
  card('Storage',sub('Saves use IndexedDB and can be lost if site data is cleared. Request persistent storage if supported.')+act('Check storage','persist')+act('Guide & research','guide')))
 }
 function importForm(type='snapshots'){
@@ -1283,16 +1330,21 @@ function confirmRestore(at=''){
  },'Restore on this device')
 }
 function exportRows(k,templateOnly){
- const keys={sessions:['id','date','slot','title','place','minutes','complete','vendor','setup','notes'],
- results:['session','date','place','name','drill','drillRev','priorityId','priorityRev','lessonId','setup','level','hits','tries','elapsed','notes',...(s.library?['content','protocol','arm','conditions','role','clubId','severe']:[])],
+ const keys={sessions:['id','date','slot','title','place','minutes','complete','vendor','setup','notes','continuationOf'],
+ results:['session','date','place','name','drill','drillRev','priorityId','priorityRev','lessonId','setup','level','hits','tries','elapsed','notes',...(s.library?['content','protocol','arm','conditions','role','clubId','severe']:[]),'blockIndex','blockState'],
  lessons:['id','date','title','place','skill','instructor','observations','thought','instructions','objective','follow','reference','video']}
  let rows=templateOnly?[]:k==='results'?s.sessions.filter(x=>!x.void).flatMap(x=>x.results.flatMap(split).map(r=>({...r,session:x.id,date:x.date,place:x.place}))):s[k].filter(x=>!x.void)
  download('Scratch-'+k+(templateOnly?'-template':'')+'.csv',csvText(templates[k]||keys[k],rows),'text/csv;charset=utf-8')
 }
 
 async function action(a,id){
- if(a.startsWith('lib-'))return manage(a.slice(4),id,{s,date,show,save,download,close:closeDialog,legacy:catalog,canUpgrade:()=>!pairing&&!review&&!checking&&(!syncLink||!syncDirty&&!restoreReview&&!!syncLink.seq&&!!tokenValue()&&navigator.onLine)})
+ if(a.startsWith('lib-'))return manage(a.slice(4),id,{s,date,show,save,download,close:closeDialog,legacy:catalog,canUpgrade:canAdvance})
  switch(a){
+ case 'planner':return plannerHome()
+ case 'pickPref':return editPreference(id)
+ case 'togglePlanner':return togglePlanner()
+ case 'reviewPicks':return reviewPicks(id)
+ case 'comparePicks':return comparePicks(id)
  case 'nav':return go(id)
  case 'section':return go(tab,id)
  case 'close':return closeDialog()
@@ -1361,15 +1413,42 @@ async function action(a,id){
   await save(n=>{n.draft=null},'Draft removed',false,true)
  },'Discard draft')
  case 'pairTotals':return pairTotals()
- case 'attempt':return draftChange((d,b)=>{b.hits+=+id;b.tries++;b.undo.push(+id)})
- case 'undo':return draftChange((d,b)=>{if(b.undo.length){b.hits-=b.undo.pop();b.tries--}})
+ case 'attempt':return draftChange((d,b)=>{b.hits+=+id;b.tries++;b.undo.push(+id)},'score')
+ case 'undo':return draftChange((d,b)=>{if(b.undo.length){b.hits-=b.undo.pop();b.tries--}},'score')
+ case 'reopenBlock':return draftChange((d,r)=>r.blockState='open')
+ case 'skipBlock':{
+  const i=s.draft.step
+  await draftChange((d,r)=>{
+   assert(d.step===i&&!hasAttempts(r)&&!r.severe,'Keep your attempts. Use Partial in Finish practice.')
+   r.blockState='skipped'
+   if(d.results[i+1])d.step++
+  })
+  if(s.draft?.results[i]?.blockState==='skipped'&&s.draft.step===i)return finish()
+  return window.scrollTo(0,0)
+ }
  case 'step':
- case 'jump':return draftChange(d=>{let i=a==='step'?d.step+Number(id):Number(id);if(d.results[i])d.step=i}).then(()=>window.scrollTo(0,0))
+ case 'jump':{
+  const source=s.draft.step
+  return draftChange((d,r)=>{
+   if(source!==d.step)return
+   let i=a==='step'?d.step+Number(id):Number(id)
+   if(!d.results[i])return
+   if(a==='step'&&i>source&&r.blockState!=='skipped')r.blockState='done'
+   d.step=i
+  }).then(()=>window.scrollTo(0,0))
+ }
  case 'pause':return draftChange(d=>d.started=d.started?null:Date.now())
  case 'totals':return totals()
  case 'swap':return swap()
  case 'finish':return finish()
- case 'leave':await draftChange(d=>d.started=null,false);return go('Today')
+ case 'leave':await draftChange(d=>{
+  d.started=null
+  // A deliberate jump to inspect a finished block should not restart it.
+  if(['done','skipped'].includes(d.results[d.step].blockState)){
+   const next=d.results.findIndex(r=>!['done','skipped'].includes(r.blockState))
+   if(next>=0)d.step=next
+  }
+ },false);if(!blocked)return go('Today');return
  case 'summary':return summary(id)
  case 'manual':return manual(id)
  case 'drill':return drillDetail(id)
@@ -1585,7 +1664,7 @@ function cloudCard(){
   (!cfg||!tokenValue()?primary(syncLink?'Reconnect to Google':pairing?'Sign in with Google':'Connect Google Sheets',cfg?'cloudAuth':'cloudSetup'):'')+
   (cfg&&tokenValue()?act('Choose Sheet','cloudChoose'):'')+
   (cfg?act('Disconnect','cloudForget'):'')+act('Setup & safety','cloudInfo'))
- return card('Private sync',sub('Road to Scratch 2.7')+hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
+ return card('Private sync',sub('Road to Scratch 2.8.1')+hint(cfg?statusLine():'Connect the same private Sheet on each device. No records leave this app until you authorize and confirm.')+
   (syncMessage&&syncMessage!==statusLine()?sub(syncMessage):'')+
   sub('Last successful sync · '+syncTime()+(syncLink?' · revision '+syncLink.seq:''))+
   (cfg?sub('Sheet ending '+cfg.id.slice(-6)+' · '+(syncLink?.deviceKey?'Remembered on this device':'Unlock each session')):'')+
@@ -1850,7 +1929,7 @@ function libraryDiff(a,b){
  table(['Drill','Here','Google'],catalogueDiff(a,b)))
 }
 function catalogueDiff(a,b){
- const describe=(s,id)=>{const v=drillFor(s,id);return v?[(v.archived||s.library?.off.includes(id))?'Inactive':'Active',v.name,v.content||v.rev||'Original'].join(' · '):'Missing'}
+ const describe=(s,id)=>{const v=drillFor(s,id);return v?[(v.archived||s.library?.off.includes(id))?'Inactive':'Active',v.name,v.content||v.rev||'Original',...(s.library?.planner?[preference(s,v).mode,preference(s,v).frequency+' / week',preference(s,v).equipped?'Ready':'No equipment']:[])].join(' · '):'Missing'}
  return [...new Set([...inventory(a,true),...inventory(b,true)].map(x=>x.id))].map(id=>[id,describe(a,id),describe(b,id)]).filter(x=>x[1]!==x[2])
 }
 const measureRoles=[['practice','Practice / estimate'],['reference','Measured reference']]
@@ -1858,12 +1937,12 @@ function taskScoring(b){
  const input=(k,label,v,type='text',attrs='')=>field(k,label,v??'',type,'id="session-'+k+'" '+attrs)
  const pick=(k,label,items)=>select(k,label,items,b[k],'id="session-'+k+'"')
  return '<div class="divider"></div>'+hint(b.reps+' attempts · '+(b.mode==='paired'?'two separate sets':'one set')+'. Choose Reference before the first attempt. Use a stable setup label. Estimates and partial sets are practice.')+
- '<div class="fields">'+((b.tries||b.aTries||b.bTries)?tag(b.role==='reference'?'Reference':'Practice'):pick('role','Purpose',measureRoles))+
+ '<div class="fields">'+select('role','Purpose',measureRoles,b.role,'id="session-role"'+(b.tries||b.aTries||b.bTries?' disabled':''))+
  input('setup','Setup or distance',b.setup)+pick('level','Level',[1,2,3,4,5])+input('conditions','Surface & conditions',b.conditions)+
  (b.clubId&&(drillFor(s,b.drill).club||b.priorityId||slotBy(s.draft.slot)?.club)?sub(nameOfClub(b.clubId)):pick('clubId','Club or first of pair',clubChoices()))+
  input('severe','Severe misses if known',b.severe,'number','min="0" step="1"')+'</div>'+spacer+
  (b.mode==='paired'?buttons(tag(scoreLine(b))+primary('Enter A and B','pairTotals')):
- '<div class="flex scoring">'+button('Miss','attempt','0','outline')+'<strong role="status" aria-live="polite">'+b.hits+'/'+b.tries+'</strong>'+button('Hit','attempt','1','primary','ok')+'</div>'+buttons(act('Undo last','undo')+act('Set totals','totals')))
+ '<div class="flex scoring">'+button('Miss','attempt','0','outline')+'<strong id="session-score" style="min-width:6ch;text-align:center;font-variant-numeric:tabular-nums" role="status" aria-live="polite">'+b.hits+'/'+b.tries+'</strong>'+button('Hit','attempt','1','primary','ok')+'</div>'+buttons(act('Undo last','undo')+act('Set totals','totals')))
 }
 function pairFields(r={}){
  return ['a','b'].map(k=>numeric(k+'Hits',k.toUpperCase()+' successes',r[k+'Hits']??'',0,r.reps/2||4999,1)+numeric(k+'Tries',k.toUpperCase()+' attempts',r[k+'Tries']??'',0,r.reps/2||4999,1)).join('')
@@ -1904,3 +1983,141 @@ function logProtocol(d,f){
  return {...m,role:f.role,clubId,clubLabel:nameOfClub(clubId)||'',conditions:f.conditions||'',severe,...(m.mode==='paired'?pairPatch(f,m.reps):{})}
 }
 
+
+// Read-only daily recap. Attendance and individual block outcomes are independent.
+function progressDetail(e){
+ const r=e.r
+ return [hasAttempts(r)?scoreLine(r):'',r.elapsed>0?timeText(r.elapsed)+' timed':'',r.setup,r.conditions,r.notes].filter(Boolean).join(' · ')
+}
+function blockRecap(b){
+ const e=b.entries.at(-1),r=e.r
+ const label=e.closed&&r.blockState==='open'?'Not started':e.draft&&e.current&&(!r.blockState||r.blockState==='open')?'Paused':!r.blockState&&e.draft?'Unconfirmed':blockLabel(r)
+ const detail=progressDetail(e)
+ const prior=b.entries.slice(0,-1).map(z=>sub('Earlier · '+(progressDetail(z)||blockLabel(z.r)))).join('')
+ const info=[r.min?r.min+' min planned':'',hasAttempts(r)?scoreLine(r):'',r.elapsed>0?timeText(r.elapsed)+' timed':''].filter(Boolean).join(' · ')
+ return '<div class="dayblock" data-state="'+esc(r.blockState||'')+'"><div class="between"><strong>'+esc(r.name)+'</strong>'+tag(label)+'</div>'+
+ (info?sub(info):'')+(e.planned?act('Instructions','drill',r.drill):prior||r.notes||r.setup||r.conditions?details('Result & notes',prior+sub(detail||label)):'')+'</div>'
+}
+function todayProgress(m){
+ const n=m.visits.length
+ const extra=[...m.extra,...(m.otherDraft?[m.otherDraft]:[])]
+ const subtitle=n?[m.complete+' of '+n+' sessions complete',m.minutes+' min logged',m.planned+' min planned'].join(' · '):'Optional work won’t affect your completion.'
+ const fraction=m.known&&m.total?m.done/m.total:n?m.complete/n:0
+ const head='<div class="between"><h2>Today’s progress</h2>'+tag(m.label)+'</div>'+spacer+
+ (n&&m.known&&m.total?'<strong>'+m.done+' of '+m.total+' blocks done</strong>':'')+
+ (n?'<div class="progress" aria-hidden="true"><i style="width:'+Math.round(fraction*100)+'%"></i></div>':'')+sub(subtitle)
+ const body=m.visits.map(v=>{
+  const outcome=v.done?'Complete':v.active?'Paused':v.parts.length?'Partial':'Planned'
+  return '<div class="dayvisit"><h3>'+esc(v.x.title)+'</h3>'+sub(outcome+' · '+v.x.place+' · '+v.minutes+' / '+v.x.planned+' min')+
+   (v.active?sub('Saved draft · '+timeText(v.active.elapsed)+' timed. Minutes count after you finish.'):'')+
+   (!v.known?sub(v.active||v.parts.length?'Only recorded results are shown. Individual block completion wasn’t fully recorded.':'Review the available drills before starting.'):'')+
+   (!v.parts.length&&!v.active?slotExplanation(v.x):'')+join(v.blocks.map(blockRecap))+
+   (v.parts.length?buttons(join(v.parts.map((a,i)=>act('Summary'+(v.parts.length>1?' '+(i+1):'')+' · '+a.minutes+' min','summary',a.id)))):'')+
+   (!v.done&&!s.draft&&n>1?primary(pendingPart(v.parts)?'Review remaining':'Start visit','start',v.x.id):'')+'</div>'
+ }).join('')
+ const extras=extra.length?'<div class="dayvisit"><h3>Extra practice · '+sum(m.extra.map(a=>a.minutes))+' min</h3>'+
+ join(extra.map(a=>row(a.title,(a===m.otherDraft?'Saved draft':a.minutes+' min · '+(a.complete?'Complete':'Partial')),a===m.otherDraft?act('Resume','resume'):act('Summary','summary',a.id))+
+ join(a.results.map(r=>blockRecap({entries:[{r,draft:a===m.otherDraft,current:a.results[a.step]===r}]})))))+'</div>':''
+ return card('',head+body+(m.excused.length?sub('Excused · '+m.excused.map(x=>x.title).join(', ')+'. No catch-up required.'):'')+extras+
+  (n||extras?buttons(act('Practice history','history')+(!s.draft&&!availabilityOn(s,date).off?act('Extra practice','nav','Drills'):'')):''),'','daily')
+}
+function continuePart(x,part){
+ const {a,pendingBlocks,skipped}=part
+ const remaining=pendingBlocks.length?pendingBlocks:skipped
+ const minutes=sum(linked(s,x.id).map(z=>z.minutes))
+ const room=Math.min(x.planned,a.planned)-minutes
+ const blockedMessage=t=>show('Review this visit',hint(t+' Your saved work stays in history.')+buttons(act('View visit','slot',x.id)+act('Summary','summary',a.id)))
+ if(!remaining.length)return blockedMessage('All blocks are marked done. The saved session outcome is partial.')
+ if(!Number.isInteger(room)||room<remaining.length||x.date!==day()||a.place!==x.place||availabilityOn(s,date).closed.has(x.place))return blockedMessage('The remaining work no longer fits this visit. Check today’s schedule.')
+ const weights=remaining.map(r=>Math.max(1,r.min-Math.floor(r.elapsed/60)))
+ const budget=Math.min(room,sum(weights))
+ const times=budget===sum(weights)?weights:allocate(budget-remaining.length,weights.map(n=>n-1)).map(n=>n+1)
+ const results=remaining.map((r,i)=>freshBlock(r,drillFor(s,r.drill),times[i]))
+ const draft=record({date,slot:x.id,title:a.title,place:x.place,planned:Math.min(x.planned,a.planned),step:0,elapsed:0,started:null,continuationOf:a.id,results})
+ if(results.some(r=>r.clubId&&!clubReady(s,r.clubId))||draftConflict(s,draft,date))return blockedMessage('Your instructions, equipment or priority changed. Review your plan before practicing.')
+ return show('Continue practice',hint(minutes+' min already saved. Log only new time and attempts. Earlier scores and notes stay in their original summary.')+
+  (pendingBlocks.length?'':sub('Only skipped blocks remain. Continue if you want to retry them.'))+
+  blockRows(results)+sub('Up to '+budget+' more minutes. Check space, equipment and your instructor’s directions.'),async()=>{
+   assert(!s.draft&&date===day()&&linked(s,x.id).at(-1)?.id===a.id&&!draftConflict(s,draft,date),'This visit changed. Reopen Today.')
+   draft.started=Date.now()
+   if(await save(n=>{n.draft=draft},'',true)){closeDialog();practice();window.scrollTo(0,0)}
+  },'Start remaining blocks')
+}
+
+// 2.8 selection controls. Preview changes outside the stored calendar.
+function plannerDoor(){
+ return s.library?button('Adaptive selection','planner','','soft'):''
+}
+function canAdvance(){
+ return !pairing&&!review&&!checking&&!restoreReview&&(!syncLink||!syncDirty&&!!syncLink.seq&&!!tokenValue()&&navigator.onLine)
+}
+function plannerHome(){
+ const p=s.library?.planner
+ if(!s.library)return show('Enable the library first',hint('Upgrade every device and back up your history before activating the 2.7 library. Then return to Adaptive selection.')+libraryButton(s))
+ if(!p)return show('Enable adaptive selection',hint('New weeks will choose drills across your library. Existing visits stay in place unless you approve a change. Instructor priorities come first.')+
+  sub('This upgrades the private data format. All devices must be on 2.8 first. Earlier versions cannot read the upgraded history. Activate once and let the other devices receive it.')+
+  sub('Keep your current backup and passphrase. Finish any saved practice first. You can pause adaptive planning later without downgrading your records.')+
+  tick('verified28','I verified my full backup and all devices have 2.8 with matching history, or this is an isolated trial.'),async f=>{
+   assert(f.verified28,'Confirm the backup and devices before continuing.')
+   assert(canAdvance(),'Finish sync on this device and resolve any comparison before upgrading.')
+   if(await save(n=>activatePlanner(n,date),'Adaptive selection enabled. Check sync before switching devices.',false,true))plannerHome()
+  },'Enable adaptive selection')
+ const items=inventory(s,true)
+ const rows=items.map(d=>{
+  const pref=preference(s,d),owner=s.priorities.some(v=>v.drillId===d.id&&v.state==='Active')
+  return row(d.name,[!enabled(s,d.id)?'Inactive':owner?'Instructor':pref.mode,d.skill,pref.equipped?pref.frequency+' / week':'Equipment unavailable'].join(' · '),act('Edit','pickPref',d.id))
+ })
+ show('Adaptive selection',buttons(tag(p.enabled?'On · new weeks':'Paused')+act(p.enabled?'Pause':'Resume','togglePlanner')+ (p.enabled?act('Review visits','reviewPicks',week):''))+
+  sub('Changes apply to new weeks. Review saved visits one at a time. Disabled and archived drills stay out. Instructor assignments come first.')+
+  details('How drills are chosen',sub('Eligible drills compete on fit, recent practice, your priorities and comparable results. Preferred gives a modest boost. Required aims for the weekly target when it fits. Manual only stays available for independent practice.')+sub('A new drill gets no extra weight. Matching reference sets can earn another assessment. Six comparable dates are needed to adjust difficulty. Short visits, closures and incompatible equipment can limit placement.'))+
+  details('Selection history',join(p.history.slice().reverse().map(h=>row(lookupName(h.id),h.at.slice(0,10)+' · '+h.before.mode+' → '+h.after.mode+' · '+h.after.frequency+' / week'+(h.after.equipped?'':' · equipment unavailable'))))||sub('No preference changes yet.'))+spacer+join(rows))
+}
+function lookupName(id){return drillFor(s,id)?.name||'Drill'}
+function togglePlanner(){
+ const enabled=s.library.planner.enabled
+ show(enabled?'Pause adaptive selection':'Resume adaptive selection',hint('Only new weeks will change. Existing visits and all results stay saved. '+(enabled?'New weeks use standard routines while paused.':'New weeks consider the whole eligible library.')),async()=>{
+  if(await save(n=>{n.library.planner.enabled=!enabled;trace(n,enabled?'Pause':'Resume','Planner','Automatic selection')},'Planner updated'))plannerHome()
+ },enabled?'Pause for new weeks':'Resume for new weeks')
+}
+function editPreference(id){
+ const d=drillFor(s,id),pref=preference(s,d),protectedDrill=s.priorities.some(t=>t.drillId===id&&t.state==='Active')
+ if(optOutOnly(d))return show(d.name,hint('This activity stays manual. Pre-round and post-round routines are optional. Height changes require instructor approval.')+buttons(act('Back','planner')))
+ if(protectedDrill)return show(d.name,hint('A live instructor assignment controls this drill. Edit it under Lessons to change its priority or status.')+buttons(act('Lessons','coachLog')+act('Back','planner')))
+ show(d.name,sub(d.skill+' · '+d.places.join(' / ')+' · '+d.min+' min · level '+d.level)+
+  select('policy','Automatic selection',planModes,pref.mode,'required','full')+
+  numeric('frequency','Weekly limit or required target',pref.frequency,1,d.frequency,1,'required')+
+  sub('Card limit · '+d.frequency+' per week. Required reserves compatible time after instruction. Warm-up, review and virtual play keep their session roles.')+
+  tick('kit','I have the equipment for this drill',pref.equipped)+sub(d.kit||'Check setup before practice.')+
+  hint('Your saved visits stay as planned. Review them separately to request different drills.'),async f=>{
+   if(await save(n=>setPreference(n,id,f.policy,+f.frequency,!!f.kit),'Selection saved'))plannerHome()
+  },'Save preference')
+}
+function selectionPanel(){
+ if(!s.library?.planner)return s.library?card('Automatic planning',sub('Choose drills across your library for new weeks.')+plannerDoor()):''
+ const gaps=selectionGaps(s,week),active=s.library.planner.enabled
+ return card('Adaptive selection',tag(active?'On · new weeks':'Paused')+spacer+
+  (gaps.length?hint('Required work to review · '+gaps.join(' ')+' No extra visits added.','notice'):sub('Saved plans change only with your approval.'))+
+  buttons((active?primary('Review visits','reviewPicks',week):'')+act('Drill preferences','planner')))
+}
+function reviewPicks(w){
+ if(!s.library.planner.enabled)return plannerHome()
+ const visits=weekSlots(w||monday(date)).filter(x=>x.date>=date)
+ show('Review saved visits',hint('Preview one visit at a time. New preferences never rewrite a saved plan. Assigned, optional, excused, started and manual visits stay protected.')+
+  (join(visits.map(x=>row(x.title,dateLabel(x.date)+' · '+x.place+' · '+x.planned+' min',reviewable(s,slotBy(x.id),date)?act('Compare','comparePicks',x.id):tag('Protected'))))||sub('No upcoming visits saved this week. Open a future week to generate its plan.'))+buttons(act('Preferences','planner')+act('Week','nav','Week')))
+}
+function comparePicks(id){
+ const trial=previewVisit(s,id,date)
+ const x=trial.before
+ const current=resolveBlocks(s,effectiveSlot(s,x))
+ const projection={...s,slots:s.slots.map(a=>a.id===id?trial.after:a)}
+ const proposed=resolveBlocks(projection,effectiveSlot(projection,trial.after))
+ const line=v=>join(v.blocks.map(b=>row(b.name,b.reason||b.skill,tag(b.min+' min','pickDuration'))))+join(v.warnings.map(w=>sub(w)))
+ const title=dateLabel(x.date)+' · '+x.place
+ show('Compare visits',hint(title+' · only this visit can change.')+'<section class="full"><h3>Saved</h3>'+line(current)+'</section><section class="full"><h3>Proposed</h3>'+line(proposed)+'</section>'+
+  details('Why other drills were left out',join(trial.trace.filter(v=>!v.selected).map(v=>row(v.name,v.reason))))+
+  (trial.after.blocks.some(b=>!b.reserve)?tick('apply28','Approve the proposed drills for this visit only.'):hint('No suitable replacement fits. Keep your saved plan.'))+
+  '<div class="full">'+act('Keep saved visit','reviewPicks',monday(x.date))+'</div>',trial.after.blocks.some(b=>!b.reserve)?async f=>{
+    assert(f.apply28,'Review and check this visit before applying.')
+    if(await save(n=>approveVisit(n,trial,date),'Visit updated',false,true))slotView(id)
+  }:null,'Apply this visit')
+}

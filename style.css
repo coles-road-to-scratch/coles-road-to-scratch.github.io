@@ -302,3 +302,27 @@ header, main{container-type:inline-size}
 dialog .inner, .steps p,.card,.row,.fields>*,dialog .grid>*,.fields details{min-width:0;overflow-wrap:anywhere}
 dialog .grid{align-items:start}
 dialog input[type=file]{max-width:100%;min-width:0}
+
+/* Daily checklist */
+.daily .between{flex-wrap:wrap;gap:6px}
+.daily h2,.daily h3,.daily strong,.daily summary,.daily p{overflow-wrap:anywhere}
+.daily .dayvisit{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}
+.daily .dayblock{margin:12px 0 0;padding-left:12px;border-left:3px solid var(--line)}
+.daily .dayblock[data-state=done]{border-color:var(--mid)}
+.daily .dayblock[data-state=partial]{border-color:var(--gold)}
+.daily .dayblock:not([data-state=done]) .tag{color:var(--muted);background:var(--cream)}
+.daily .dayblock[data-state=partial] .tag{background:#f9eed2;color:#765013}
+.daily .dayblock[data-state=done] .tag:before{content:'✓'}
+.daily .dayblock summary{font-size:.9rem;display:flex;align-items:center;gap:6px;min-height:44px;font-weight:650;color:var(--green)}
+.daily .dayblock summary:before{content:'+'}
+.daily .dayblock details[open]>summary:before{content:'−'}
+.daily .dayblock .sub{white-space:pre-wrap}
+.daily .wrap{margin-top:8px}
+.daily .row{flex-wrap:wrap}
+.daily .dayblock details{margin:0;border:0;padding:0}
+.daily .dayblock .text{padding-left:0}
+.daily .dayblock .between strong{flex:1 1 120px}
+
+/* Keep comparison times legible at narrow phone widths. */
+dialog .row .pickDuration{white-space:nowrap;flex-shrink:0}
+

@@ -9,12 +9,12 @@ open.onupgradeneeded=()=>open.transaction.abort()
 open.onerror=()=>status.textContent='No accessible vault in this profile. Keep the original browser and website address.'
 open.onsuccess=()=>{
  const db=open.result,tx=db.transaction('vault','readonly'),store=tx.objectStore('vault')
- const requests=['current','head','previous','before27','ancestor'].map(k=>store.get(k))
+ const requests=['current','head','previous','before27','ancestor','before28'].map(k=>store.get(k))
  tx.oncomplete=()=>{
   db.close()
-  const [base,head,prior,old,linked]=requests.map(r=>r.result)
+  const [base,head,prior,old,linked,before28]=requests.map(r=>r.result)
   const invalid=[]
-  for(const [name,s] of [['Current',head&&base?{...base.state,draft:head.draft}:base?.state],['Previous checkpoint',prior?.state],['Before first activation',old?.state],['Last synced copy on file',linked]]){
+  for(const [name,s] of [['Current',head&&base?{...base.state,draft:head.draft}:base?.state],['Previous checkpoint',prior?.state],['Before first activation',old?.state],['Last synced copy on file',linked],['Before adaptive selection',before28?.state]]){
    if(!s)continue
    try{validateState(s)}catch{invalid.push(name);continue}
    copies.set(name,s)

@@ -1,3 +1,4 @@
+import {validatePlanner} from './selection.js'
 import {shipped,validateLibrary} from './library.js'
 import {validateAvailability,migrateAvailability} from './availability.js'
 import {checkCoach,drillFor,migrateCoach} from './instructor.js'
@@ -69,13 +70,15 @@ export function validatePractice(x,isDraft=false){
  check(plain(x)&&validDate(x.date)&&places.includes(x.place)&&Array.isArray(x.results),'Invalid session data')
  for(const r of x.results){
   check(plain(r)&&(shipped(r.drill)||findDrill(r.drill)||r.drill==='lesson'||r.drillRev)&&Number.isInteger(r.tries)&&Number.isInteger(r.hits)&&r.hits>=0&&r.hits<=r.tries&&str(r.setup)&&str(r.name)&&skills.includes(r.skill)&&Number.isInteger(r.level)&&between(r.level,1,5),'Invalid practice result')
+  if(r.blockState!==undefined)check(['open','partial','skipped','done'].includes(r.blockState),'Invalid block outcome')
+  if(r.blockIndex!==undefined)check(Number.isSafeInteger(r.blockIndex)&&r.blockIndex>=0,'Invalid block index')
   if(isDraft)check(Array.isArray(r.steps)&&r.steps.every(str)&&Array.isArray(r.undo)&&r.undo.every(v=>v===1||v===0)&&between(r.min,1,1440)&&num(r.elapsed),'Invalid draft block')
  }
  if(isDraft)check(str(x.id)&&Number.isInteger(x.step)&&x.results[x.step]&&num(x.elapsed)&&between(x.planned,1,1440)&&(x.started===null||num(x.started)),'Invalid practice draft')
  else check(between(x.minutes,0,1440)&&typeof x.complete==='boolean','Invalid actual minutes or outcome')
 }
 export function validateState(s){
- safeObject(s);check([3,4].includes(s?.schema)&&plain(s.profile),'Unsupported database version')
+ safeObject(s);check([3,4,5].includes(s?.schema)&&plain(s.profile),'Unsupported database version')
  let p=s.profile
  check(['Right','Left'].includes(p.hand)&&str(p.name)&&str(p.miss)&&between(p.goal,-20,54)&&plain(p.targets)&&['gir','three','playable','scramble'].every(k=>between(p.targets[k],0,100)),'Invalid profile or targets')
  check([p.winter,p.summer,p.phases,p.swings].every(Array.isArray)&&[p.attempts,p.days,p.budget].every(Number.isInteger),'Invalid calendar settings')
@@ -118,6 +121,7 @@ export function validateState(s){
  for(let x of [...s.sessions,...(s.draft?[s.draft]:[])]){
   check(!x.slot||slots.has(x.slot),'Missing planned session')
   validatePractice(x,x===s.draft)
+  if(x.continuationOf!==undefined)check(x.slot&&s.sessions.some(a=>a.id===x.continuationOf&&a.id!==x.id&&a.date===x.date&&a.slot===x.slot),'Missing earlier practice segment')
   for(let r of x.results)if(r.lessonId)check(s.lessons.some(l=>l.id===r.lessonId),'Missing assigned lesson')
  }
  if(s.draft)check(!ids.has(s.draft.id)&&/^[a-z0-9-]{1,80}$/i.test(s.draft.id),'Invalid draft ID')
@@ -146,7 +150,7 @@ export function validateState(s){
  for(let x of s.lessons)check(validDate(x.date)&&str(x.instructions)&&str(x.title)&&x.title.trim()&&places.includes(x.place)&&Array.isArray(x.progress)&&skills.includes(x.skill)&&(!x.until||validDate(x.until)&&x.until>=x.date),'Invalid lesson or end date')
  for(let x of s.imports)check(validDate(x.date)&&templates[x.type]&&Number.isInteger(x.count)&&Number.isInteger(x.held),'Invalid import log')
   for(let x of s.reviews)check(validDate(x.week)&&Array.isArray(x.ids)&&str(x.text),'Invalid weekly review')
- checkCoach(s);validateLibrary(s)
+ checkCoach(s);validateLibrary(s);validatePlanner(s)
  validateAvailability(s)
  return s
 }
@@ -236,7 +240,7 @@ export async function pack(s){
 }
 export async function unpack(txt){
  const b=JSON.parse(txt)
- check(b.format==='road-to-scratch'&&[1,2,3,4].includes(b.version)&&b.data?.schema===b.version,'Use a Road to Scratch backup from version 2.0 through 2.7')
+ check(b.format==='road-to-scratch'&&[1,2,3,4,5].includes(b.version)&&b.data?.schema===b.version,'Use a Road to Scratch backup from version 2.0 through 2.8')
  check(b.hash===await digest(JSON.stringify(b.data)),'Checksum mismatch. Keep your current data and try another copy.')
  for(const k of b.version===1?stores.slice(0,-3):b.version===2?stores.slice(0,-1):stores)check(b.counts[k]===b.data[k].length,'Record count mismatch')
  return validateState(migrateAvailability(migrateCoach(b.data)))

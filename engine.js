@@ -1,3 +1,4 @@
+import {newVisits} from './selection.js'
 import {split,enabled,successor,lookup,snapshot} from './library.js'
 import {availableSlots,effectiveSlot} from './availability.js'
 import {resolveBlocks,protectedNow,customReady,coachState} from './instructor.js'
@@ -197,7 +198,7 @@ export function baseWeek(s,w){
   }
  }
  if(s.library?.rotation)rotateOutdoor(out,w,p,focus,s.focus)
- return out
+ return s.library?.planner?newVisits(s,out,w):out
 }
 export function linked(s,id){
  const slot=s.slots.find(x=>x.id===id)
@@ -219,7 +220,7 @@ export function ensureWeek(s,date){
 }
 export function rebuild(s,from){
  const previous=s.slots
- s.slots=s.slots.filter(x=>x.date<from||x.manual||s.library&&(x.status!=='planned'||x.alloc?.length||s.priorities.some(p=>p.slot===x.id))||linked(s,x.id).length||s.draft?.slot===x.id)
+ s.slots=s.slots.filter(x=>x.date<from||x.manual||s.library&&(x.status!=='planned'||x.alloc?.length||x.blocks.some(b=>b.pick?.coach)||s.priorities.some(p=>p.slot===x.id))||linked(s,x.id).length||s.draft?.slot===x.id)
  for(let w of s.weeks)for(let x of baseWeek(s,w)){
   if(x.date>=from&&!s.events.some(e=>e.kind==='move'&&e.from===x.date&&(e.place||e.old?.place)===x.place)&&!s.slots.some(z=>z.date===x.date&&!z.substituteFor&&(!z.summer||z.place===x.place ))){
    const prior=previous.find(z=>z.date===x.date&&z.place===x.place&&!z.manual)
